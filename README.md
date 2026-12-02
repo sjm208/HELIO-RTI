@@ -270,6 +270,10 @@ the Rust kernels.
 - [docs/blueprint.md](docs/blueprint.md): the architecture.
 - In Helio: **Help › Getting Started**. Every control has a tooltip.
 
+## References
+
+Helio implements published methods: photometric stereo, normal integration, RTI bases and relief visualisation. The papers behind each stage are listed in [docs/REFERENCES.md](docs/REFERENCES.md), and the same list is in the app's help.
+
 ## Licence
 
 MIT: see [LICENSE](LICENSE). Third-party notices are in
