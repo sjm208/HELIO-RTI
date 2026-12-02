@@ -179,7 +179,9 @@ def main():
     check("with a scale it is the radius in millimetres over the scale",
           near_field_radius_px(ps, 0.5, 240, 320) == (300.0, "measured"))
     p.scale_mm_per_px = 0.5
-    p.update_settings(near_field=True, dome_radius_mm=150.0)
+    # The lamps' distance comes from the photographs by default; choosing the dome
+    # radius is what puts the measured scale to use.
+    p.update_settings(near_field=True, dome_radius_mm=150.0, near_field_distance="radius")
     check("the inspector says the measured scale is used",
           "measured scale" in pw.nf_note.text())
     req = w.solve_request()

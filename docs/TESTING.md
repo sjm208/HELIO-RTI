@@ -22,6 +22,8 @@ it, and publishes it as images, meshes, web viewers, GIS rasters and archives.
 
 ## 2. Run everything
 
+Install the test tools once with `pip install -r requirements-dev.txt`.
+
 ```bash
 ./run_tests.sh              # every test, with the Rust kernels and again without
 ./run_tests.sh numpy        # the NumPy kernels only

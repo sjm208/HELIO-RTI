@@ -411,3 +411,8 @@ def test_strip_options_narrow_the_search():
     assert abs(narrowed.mean_spacing - 50) < 1.0
     no_scale = count_lines_strip(dist, offsets, strip, kind="chain", spacing_mm=(22, 28))
     assert any("needs the resolution" in note for note in no_scale.notes)
+
+
+if __name__ == "__main__":                 # run_tests.sh runs each test file as a script
+    import sys
+    sys.exit(pytest.main([__file__, "-q"]))

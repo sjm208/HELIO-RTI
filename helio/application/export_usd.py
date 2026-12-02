@@ -340,6 +340,7 @@ def check(path: str, arkit: bool = True) -> tuple[bool, list[str]]:
     problems = list(c.GetErrors()) + list(c.GetFailedChecks())
     if not have_sdr:
         problems = [p for p in problems if "ShaderPropertyTypeConformanceChecker" not in p]
+    problems = _drop_unknowable_materialx(problems)
     return not problems, problems
 
 
@@ -378,6 +379,7 @@ def _check_validation(path: str, arkit: bool, have_sdr: bool) -> tuple[bool, lis
                 if e.GetType() == UsdValidation.ValidationErrorType.Error]
     if arkit:
         problems += _arkit_problems(path, stage)
+    problems = _drop_unknowable_materialx(problems)
     return not problems, problems
 
 
@@ -410,6 +412,25 @@ def _shader_registry() -> bool:
     try:
         from pxr import Sdr
         return Sdr.Registry().GetShaderNodeByIdentifier("UsdPreviewSurface") is not None
+    except Exception:
+        return False
+
+
+def _drop_unknowable_materialx(problems: list[str]) -> list[str]:
+    """Without MaterialX's node definitions (usd-core from pip has none), USD
+    reports every ND_* shader as missing whether or not the file is right.
+    MaterialX's own check covers those shaders (check_materialx); every other
+    problem is kept."""
+    if _materialx_registry():
+        return problems
+    return [p for p in problems if not ("MissingShaderIdInRegistry" in p and "'ND_" in p)]
+
+
+def _materialx_registry() -> bool:
+    """True when this USD build has MaterialX's node definitions (ND_*) registered."""
+    try:
+        from pxr import Sdr
+        return any(str(i).startswith("ND_") for i in Sdr.Registry().GetShaderNodeIdentifiers())
     except Exception:
         return False
 
