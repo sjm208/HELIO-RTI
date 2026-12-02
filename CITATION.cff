@@ -1,0 +1,23 @@
+cff-version: 1.2.0
+message: "If you use Helio in your work, please cite it as below, and cite the published methods you used (see docs/REFERENCES.md)."
+type: software
+title: "Helio: photometric stereo and RTI for cultural heritage"
+authors:
+  - family-names: Maloney
+    given-names: Scott
+    affiliation: "Cultural Heritage Imaging Lab, Cambridge University Library"
+version: "4.0"
+date-released: 2026-11-23
+license: MIT
+repository-code: "https://github.com/sjm208/HELIO-RTI"
+abstract: >-
+  Desktop software that turns photographs of an object, lit from different
+  directions, into its surface: normals, height and relightable images. It
+  measures what it finds and publishes figures, meshes, web viewers,
+  archives and GIS layers.
+keywords:
+  - photometric stereo
+  - reflectance transformation imaging
+  - RTI
+  - cultural heritage
+  - 3D reconstruction
