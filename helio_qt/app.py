@@ -78,4 +78,28 @@ def main(argv=None) -> int:
         win.load_session_file(sessions[0])
     elif folders:
         win.open_paths(folders)
-    return app.exec()
+    code = app.exec()
+    release_windows()
+    return code
+
+
+def release_windows() -> None:
+    """Destroy every remaining top-level window through Qt before Python exits.
+
+    Many widgets are created in Python and then placed in a layout, so Python
+    holds a reference to them while Qt also owns them through their parent.
+    That is harmless while the app runs. At exit, though, PySide deletes the
+    objects Python still holds in no particular order, and sometimes reaches a
+    child its parent has already destroyed: a crash on quit (SIGSEGV or
+    SIGABRT in QObject::~QObject). Deleting the top-level windows here lets Qt
+    destroy each tree from the root, telling PySide about every child as it
+    goes, so nothing is deleted twice."""
+    import shiboken6
+    from PySide6.QtWidgets import QApplication
+    app = QApplication.instance()
+    if app is None:
+        return
+    for window in QApplication.topLevelWidgets():
+        if shiboken6.isValid(window):
+            shiboken6.delete(window)
+    app.processEvents()

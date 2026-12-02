@@ -104,6 +104,9 @@ def main():
     finally:
         os.environ.pop("HELIO_PREVIEW_SIDE", None)
 
+    from helio_qt.app import release_windows        # as the app does when it quits
+    release_windows()
+
     print(f"\n{'=' * 60}\nResults: {len(PASS)} passed, {len(FAIL)} failed out of {len(PASS) + len(FAIL)} tests\n{'=' * 60}")
     return 1 if FAIL else 0
 
