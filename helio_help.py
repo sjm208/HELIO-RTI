@@ -18,7 +18,7 @@ import sys
 # offered first and the address is never shown, which is the better answer:
 # an address compiled into a shipped binary cannot be withdrawn later.
 SUPPORT_EMAIL = ""
-SUPPORT_URL = ""            # e.g. a form or an issue tracker
+SUPPORT_URL = "https://github.com/sjm208/HELIO-RTI/issues/new?title=Problem%20report"
 
 APP_NAME = "HELIO Pro"
 

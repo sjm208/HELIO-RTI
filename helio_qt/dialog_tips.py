@@ -213,7 +213,7 @@ TIPS: dict[str, dict[str, str]] = {
     },
     "Report a problem": {
         "Open my email": "Start an e-mail to Helio's support; attach the report file to it.",
-        "Open the form": "Open the support form in your browser.",
+        "Open an issue": "Open a new GitHub issue in your browser; attach the report file to it.",
         "Show the file": "Show the report in the Finder.",
     },
 }

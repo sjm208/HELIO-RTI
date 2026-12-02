@@ -380,7 +380,7 @@ def _tips():
                 "  Slow on a big capture     process a region (Process › Process a Region)\n"),
         ("h", "If something is broken"),
         ("p", "Help › Report a Problem writes a file describing your Mac, the project and the "
-              "tail of the diagnostic log, then offers to email it."),
+              "tail of the diagnostic log, then opens a new issue on GitHub so you can attach it."),
     ]
 
 
@@ -601,7 +601,7 @@ class ReportDialog(QDialog):
             b = button("Show the file", "outline")
             b.clicked.connect(self.reveal)
             row.addWidget(b)
-        b = button("Open the form" if helio_help.SUPPORT_URL else "Open my email", "primary")
+        b = button("Open an issue" if helio_help.SUPPORT_URL else "Open my email", "primary")
         b.clicked.connect(self.send)
         row.addWidget(b)
         lay.addLayout(row)
