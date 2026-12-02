@@ -37,6 +37,24 @@ seen = []
 ai._open(urllib.request.Request("https://example.org/v1"), 1, lambda req, t: seen.append(req.full_url))
 check("a test opener still receives the request", seen == ["https://example.org/v1"], seen)
 
+# A real server on this computer: an error page must still come back as an error.
+import tempfile  # noqa: E402
+from helio.application.phone_share import Share, is_this_computer  # noqa: E402
+share = Share(tempfile.mkdtemp(prefix="helio_ai_"), host="127.0.0.1")
+try:
+    ai._open(urllib.request.Request(f"http://127.0.0.1:{share.port}/missing"), 5, None)
+    err = ""
+except Exception as exc:  # noqa: BLE001
+    err = str(exc)
+finally:
+    share.stop()
+check("an http error from the server is reported, not returned as a page", "404" in err, err[:120])
+
+check("localhost, 127.x, ::1 and 0.0.0.0 are this computer",
+      all(is_this_computer(h) for h in ("localhost", "127.0.0.1", "127.0.0.2", "::1", "[::1]", "0.0.0.0")))
+check("ordinary addresses are not",
+      not any(is_this_computer(h) for h in ("example.org", "192.168.1.20", "localhost.example.org")))
+
 print("\n" + "=" * 60)
 print(f"Results: {PASS} passed, {FAIL} failed out of {PASS + FAIL} tests")
 print("=" * 60)

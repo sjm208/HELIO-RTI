@@ -1,4 +1,4 @@
-# Dependency and code security checks, on every push and once a week, so a
+# Dependency, code and secret checks, on every push and once a week, so a
 # newly published vulnerability in a dependency is caught without a code change.
 name: Security
 
@@ -19,6 +19,8 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0          # gitleaks scans the whole history
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -28,3 +30,7 @@ jobs:
         run: pip-audit -r requirements.txt
       - name: Security issues in the code (Bandit, medium and high)
         run: bandit -r . -ll -c bandit.yaml -x ./tests,./helio/vendor
+      - name: Secrets anywhere in the history (gitleaks)
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

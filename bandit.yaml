@@ -1,4 +1,6 @@
-# Bandit settings: bandit -c bandit.yaml -r . -x ./tests
-# B608 (SQL built from strings) is skipped: Helio uses no database. The strings it
-# flags are README and HTML text written into exports.
+# Bandit settings, used by .github/workflows/security.yml:
+#   bandit -r . -ll -c bandit.yaml -x ./tests,./helio/vendor
+# B608 (SQL built from strings) is off because Helio has no database and builds
+# no SQL. It matched ordinary text: Blender instructions in an export read-me
+# ("select the mesh ...") and an HTML <select> menu. See SECURITY.md.
 skips: ["B608"]

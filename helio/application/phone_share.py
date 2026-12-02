@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import functools
 import http.server
+import ipaddress
 import os
 import re
 import secrets
@@ -19,7 +20,17 @@ import socket
 import urllib.parse
 import threading
 
-LOCAL_HOSTS = ("localhost", "127.0.0.1", "0.0.0.0", "::1", "[::1]")  # nosec B104 - names to warn about, not bound
+def is_this_computer(host: str) -> bool:
+    """True for an address that, typed on a phone, means the phone itself:
+    localhost, a loopback address (127.x, ::1) or the unspecified address."""
+    host = host.strip("[]").lower()
+    if host == "localhost" or host.endswith(".localhost"):
+        return True
+    try:
+        ip = ipaddress.ip_address(host)
+    except ValueError:
+        return False
+    return ip.is_loopback or ip.is_unspecified
 
 
 def tidy_url(text: str) -> tuple[str, str]:
@@ -41,9 +52,9 @@ def tidy_url(text: str) -> tuple[str, str]:
         u = "https://" + u
     u = u.replace(" ", "%20")
     host = re.sub(r"^[a-z][a-z0-9+.-]*://", "", u, flags=re.I).split("/")[0].split(":")[0].lower()
-    if not host or host == "https" or "." not in host and host not in LOCAL_HOSTS:
+    if not host or host == "https" or "." not in host and not is_this_computer(host):
         return u, "That does not look like a web address (it needs a name like example.org)."
-    if host in LOCAL_HOSTS:
+    if is_this_computer(host):
         return u, ("localhost is this computer: on a phone it means the phone. Share it from "
                    "this Mac below instead.")
     return u, ""

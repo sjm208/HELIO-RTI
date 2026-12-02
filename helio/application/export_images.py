@@ -522,7 +522,7 @@ def sharable_launchers(folder: str) -> list[str]:
            '    self.send_header(\'Access-Control-Allow-Origin\',\'*\')\n'
            '    super().end_headers()\n'
            '  def log_message(self,f,*a): pass\n'
-           'http.server.ThreadingHTTPServer((\'\',8000),H).serve_forever()\n" &\n'
+           'http.server.ThreadingHTTPServer((\'127.0.0.1\',8000),H).serve_forever()\n" &\n'
            'PID=$!; sleep 1\n'
            'open "http://localhost:8000/index.html?v=' + cb + '"\n'
            'echo "WebRTI viewer open. Press Enter to close."; read\n'
@@ -530,11 +530,11 @@ def sharable_launchers(folder: str) -> list[str]:
     mp = os.path.join(folder, "1_Mac.command")
     with open(mp, "w") as f:
         f.write(mac)
-    os.chmod(mp, 0o755)  # nosec B103 - a launcher script the user double-clicks
+    os.chmod(mp, 0o744)    # executable for its owner only: the person who double-clicks it
     wp = os.path.join(folder, "2_Win.bat")
     with open(wp, "w") as f:
         f.write('@echo off\ncd /d "%~dp0"\nstart http://localhost:8000/index.html?v=' + cb
-                + '\npython -m http.server 8000\npause\n')
+                + '\npython -m http.server 8000 --bind 127.0.0.1\npause\n')
     return [mp, wp]
 
 
