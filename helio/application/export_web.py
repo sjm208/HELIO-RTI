@@ -842,7 +842,7 @@ def qr_png(url: str, path: str, *, label: bool = True, obj: str = "", institutio
                            "build. Nothing was written — a picture of a URL is not a QR code.")
     if not (url or "").strip():
         raise ValueError("Nothing to encode.")
-    from helio.application.phone_share import tidy_url
+    from helio.application.web_address import tidy_url
     url = tidy_url(url)[0]                     # https://https://… and a missing https mended
     qr = qrcode.QRCode(version=1, box_size=10, border=4)
     qr.add_data(url.strip())

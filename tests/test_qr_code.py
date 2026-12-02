@@ -1,10 +1,10 @@
-"""The QR code a phone can open, and a web export shared to a phone.
+"""The QR code a phone can open.
 
 Offscreen, no capture needed.  An address pasted after https:// is mended,
-localhost and file paths are called out, the code shows on screen and decodes
-to its address, and Share serves a folder's index.html.
+localhost and file paths are called out, and the code shows on screen and
+decodes to its address.
 
-    python tests/test_qr_share.py
+    python tests/test_qr_code.py
 """
 import os
 import sys
@@ -30,9 +30,9 @@ def check(name, cond, detail=""):
 def main():
     import cv2
     print("=" * 60)
-    print("QR codes and sharing to a phone")
+    print("QR codes")
     print("=" * 60)
-    from helio.application.phone_share import Share, tidy_url
+    from helio.application.web_address import tidy_url
     check("a doubled https is undone", tidy_url("https://https://example.org/a")
           == ("https://example.org/a", ""))
     check("…a missing one is added", tidy_url("example.org/a b")[0] == "https://example.org/a%20b")
@@ -60,31 +60,6 @@ def main():
     check("a file path makes no code", d.code.pixmap().isNull() and "file" in d.status.text())
     d.close()
 
-    site = tempfile.mkdtemp(prefix="helio_share_")
-    with open(os.path.join(site, "index.html"), "w") as fh:
-        fh.write("<html><body>relief</body></html>")
-    import urllib.request
-    sh = Share(site, host="127.0.0.1")
-    try:
-        body = urllib.request.urlopen(sh.url, timeout=5).read().decode()
-    except Exception as ex:
-        body = str(ex)
-
-    def status(url):
-        try:
-            return urllib.request.urlopen(url, timeout=5).status
-        except urllib.error.HTTPError as e:
-            return e.code
-    import urllib.error
-    root = f"http://127.0.0.1:{sh.port}/"
-    no_token = status(root + "index.html")
-    os.makedirs(os.path.join(site, "tiles"), exist_ok=True)     # a folder with no index.html
-    listing = status(sh.url.rsplit("/", 1)[0] + "/tiles/")
-    sh.stop()
-    check("a web export is shared from this Mac, its index.html at the address",
-          "relief" in body and sh.url.endswith("/index.html"), body[:80])
-    check("without the link's token nothing is served", no_token == 404, no_token)
-    check("the shared folder is never listed", listing == 404, listing)
     w.close()
     app.processEvents()
     print("\n" + "=" * 60)

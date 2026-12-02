@@ -3572,8 +3572,6 @@ class MainWindow(QMainWindow):
             e.ignore()
             return
         self.prefs.setValue("geometry", self.saveGeometry())
-        if getattr(self, "phone_share", None) is not None:
-            self.phone_share.stop()                    # phones can no longer open it
         self.model3d.close()
         self.jobs.shutdown(timeout=60)
         self.thumbs.shutdown()

@@ -32,5 +32,4 @@ Helio works offline. It opens a network connection only when you ask it to:
 
 - **AI features:** https to the provider you choose, or plain http to a model running on this computer. No other address type is accepted (no `file://`, `ftp://`, or plain http to another machine), so an API key never crosses the network unencrypted.
 - **Sketchfab upload:** https only, with your API token, when you choose Upload to Sketchfab.
-- **Share to a phone:** serves one export folder on this computer's own network address, under a random link that only you have, without listing folders, until you stop it.
 - **Exported web viewers:** their launch scripts serve the viewer to this computer only (127.0.0.1).

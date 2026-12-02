@@ -266,28 +266,18 @@ kernels were built but are not in the bundle.
 - Publish opens with nothing ticked (it opened with the two 3D web viewers until 2026-10-29); mesh density 1:4, height exaggeration 90, edge trim 2.0%.
 - Standard/Robust PBR default to the classic lighting (`pbr_expose` = 0); "Keep brightness steady" is the option, now with a floor-only lift and a soft shoulder so it clips far less.
 
-## Phone view (QR, no upload)
-
-- Inspect › Export › **Phone view (QR)** (also File › Share › Phone View…) starts a small web server on this computer and shows a QR code. A phone on the same Wi-Fi (or hotspot) scans it and the relief opens live in its browser: a dome to move the light, Clay or Colour, Sweep, pinch to zoom. Nothing is uploaded; the server stops when the window closes.
-- `helio/application/phone_view.py` (server, page, picture prep); `helio_qt/dialogs.py::PhoneViewDialog`; `tests/test_phone_view.py` checks the server, the page in a phone-sized browser (lit like a NumPy Lambert render, not the opposite light) and the dialog.
-- The address is random per session and only the page and its two pictures are served. Live camera AR is not part of this (it needs an https address).
-
 ## Tidy-up before sharing
 
 - `tools/gui_audit.py` (and `tests/test_gui_audit.py`) check the interface hangs together: every menu command has a handler and a unique shortcut, every button is connected, Publish formats are all written, words are spelt one way (Colour, 3D). Run `python tools/gui_audit.py`.
 - The little **i** buttons now show their text when clicked.
 - Help text now names the real menu entries (View › 3D Model › Open Inverted in 3D; View › Appearance).
-- Phone view: lists every network address this computer has, with a "Test from this computer" button that says whether Helio, the Wi-Fi or the firewall is the problem.
 - Speed tests are held to a looser limit on the NumPy fallback than on Rust.
 
-- Phone view, when the phone cannot reach the computer: the Wi-Fi/Ethernet address is offered first on a Mac (a VPN can no longer win), **Open on this computer** shows whether the page itself works, and **Save as one file for the phone…** writes the page with the relief inside it, for AirDrop/e-mail, with no network at all.
 - Removed: Help › Open Helio Classic, and every "Helio Classic has it" message.
 
 ## Zoomed-in lag (full-size detail overlay)
 
 Measured with a 4300 x 2900 solve in a 1780 x 1164 view: a light-drag frame took ~19 ms with the full-size overlay off and 32-49 ms with it on, even for a 0.8 MP region (the GUI thread turns each region into a picture on every frame; a 6 MP region costs ~12 ms, 16 MP ~60-90 ms). Now the overlay follows the light only when drawing it AND showing it takes under 8 ms (it was 90 ms of drawing alone); otherwise it appears when the light is let go. It also starts at 1.5x enlargement (was 1.2x) and its region is capped at 4 / 9 MP (was 6 / 16). Drag frames with it on are back to ~20 ms.
-
-Phone view: `<address>ping` answers in plain text, a page error is shown on the page, and the check message names macOS's Local Network privacy switch.
 
 ## Notes and parallel sections on the publication sheet; kept work in the session
 

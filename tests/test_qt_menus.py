@@ -319,9 +319,6 @@ def main():
         idle()
         check(f"{sid} runs", ok)
     answers.clear()
-    if getattr(w, "phone_share", None) is not None:
-        w.phone_share.stop()
-        w.phone_share = None
 
     print("\nCoverage")
     import glob

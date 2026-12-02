@@ -68,7 +68,7 @@ paste back.
 | `tests/test_qt_measure.py`, `test_measure_*.py`, `tests/test_scale.py` | Scale, distances, heights, profiles |
 | `tests/test_qt_saves.py`, `tests/test_quick_exports.py`, `tests/test_plate.py`, `test_sheet_*.py`, `tests/test_masters.py` | Pictures, quick exports, the publication sheet and plate, archival masters |
 | `tests/test_geotiff.py`, `tests/test_gis_marks.py` | GIS rasters and the DEM package |
-| `tests/test_offline_viewers.py`, `tests/test_open_viewers.py`, `test_viewer_*.py`, `tests/test_qr_share.py` | Web viewers and the phone view |
+| `tests/test_offline_viewers.py`, `tests/test_open_viewers.py`, `test_viewer_*.py`, `tests/test_qr_code.py` | Web viewers and QR codes |
 | `tests/test_qt_menus.py` | Every menu item no other test reaches, chosen from its menu; fails if any menu item goes untested |
 | `tests/test_qt_session.py`, `tests/test_qt_next_capture.py`, `tests/test_qt_batch.py`, `tests/test_jobs.py` | Sessions, one capture after another, batch |
 | `tests/test_memory_plan.py`, `tests/test_depth_memory.py`, `test_work_scale*.py` | The memory plan on machines of every size |

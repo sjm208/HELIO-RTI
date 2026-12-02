@@ -223,8 +223,8 @@ def _quick():
                 "  USDZ for AR       ⌘⇧U   the relief for an iPhone or iPad: life size once a\n"
                 "                          scale is set; on a table or a wall\n"
                 "  This view               the view on screen, at full resolution\n"),
-        ("p", "File › Share › QR Code shows the code on screen to scan. Share a web export "
-              "from this Mac opens it on a phone on the same Wi-Fi."),
+        ("p", "File › Share › QR Code makes a code for a published viewer: on screen to scan, "
+              "or saved on a label."),
         ("p", "Heights are in millimetres only when a height scale has been measured; "
               "otherwise every package says they are relative."),
     ]

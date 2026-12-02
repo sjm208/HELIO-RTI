@@ -88,8 +88,7 @@ TIPS: dict[str, dict[str, str]] = {
         "Open on Sketchfab": "Open the uploaded model in your browser.",
     },
     "QR code": {
-        "Address to encode": "The web address the QR code opens: a published viewer, or this Mac's "
-                             "address for phones on the same Wi-Fi.",
+        "Address to encode": "The web address the QR code opens: where the viewer is published.",
         "Save QR code…": "Save the QR code, on a card naming the object, its institution and scale.",
     },
     "Embed snippet": {

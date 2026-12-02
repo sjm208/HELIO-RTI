@@ -233,8 +233,7 @@ class QrDialog(QDialog):
     """A QR code for a viewer a phone can open: on screen to scan, and saved
     on a card naming the object, its institution and scale
     (helio.application.export_web.qr_png).  The address is tidied first
-    (helio.application.phone_share.tidy_url), and a web export can be shared
-    from this Mac to phones on the same Wi-Fi."""
+    (helio.application.web_address.tidy_url)."""
 
     def __init__(self, win):
         from PySide6.QtWidgets import QCheckBox
@@ -258,21 +257,6 @@ class QrDialog(QDialog):
         lay.addWidget(self.code)
         self.status = label("", "caption", wrap=True)
         lay.addWidget(self.status)
-        # From this Mac: a web export served to the phones on the same Wi-Fi.
-        lay.addWidget(label("On a phone, from this Mac", "section"))
-        lay.addWidget(label("For an RTI web package or web viewer you exported. The phone "
-                            "must be on the same Wi-Fi; allow incoming connections if macOS "
-                            "asks.", "caption", wrap=True))
-        srow = QHBoxLayout()
-        self.btn_share = button("Share a web export…", "", "Choose the exported folder (the "
-                                "one with index.html); its address goes in the code.")
-        self.btn_share.clicked.connect(lambda: self.share())
-        self.btn_stop = button("Stop sharing", "quiet", "Phones can no longer open it.")
-        self.btn_stop.clicked.connect(self.stop_share)
-        srow.addWidget(self.btn_share)
-        srow.addWidget(self.btn_stop)
-        srow.addStretch(1)
-        lay.addLayout(srow)
         self.chk = QCheckBox("Printable label (object, institution, scale, Helio build)")
         self.chk.setChecked(True)
         self.chk.setToolTip("A bare code pinned beside an object tells whoever finds it nothing "
@@ -287,25 +271,19 @@ class QrDialog(QDialog):
         row.addWidget(close)
         row.addWidget(save)
         lay.addLayout(row)
-        sh = getattr(win, "phone_share", None)
-        if sh is not None and sh.server is not None:
-            self.url.setText(sh.url)
         self._preview()
 
     def address(self) -> tuple[str, str]:
-        from helio.application.phone_share import tidy_url
+        from helio.application.web_address import tidy_url
         return tidy_url(self.url.text())
 
     def _preview(self, *_):
         """The code for the address as typed, tidied, on screen to scan."""
         from PySide6.QtGui import QImage, QPixmap
         url, problem = self.address()
-        sh = getattr(self.win, "phone_share", None)
-        sharing = sh is not None and sh.server is not None
-        self.btn_stop.setVisible(sharing)
         if not self.url.text().strip():
             self.code.setPixmap(QPixmap())
-            self.code.setText("Enter an address, or share a web export from this Mac.")
+            self.code.setText("Enter the address where the viewer is published.")
             self.status.setText("")
             return
         if problem and not problem.startswith("localhost"):
@@ -329,42 +307,7 @@ class QrDialog(QDialog):
         side = min(240, max(pm.width(), 120))
         self.code.setPixmap(pm.scaled(side, side, Qt.AspectRatioMode.KeepAspectRatio,
                                       Qt.TransformationMode.FastTransformation))
-        note = problem if problem else f"Opens {url}"
-        if sharing and url == sh.url:
-            note = f"Shared from this Mac: {url}. Scan it with the phone's camera."
-        self.status.setText(note)
-
-    def share(self, folder: str = "") -> str:
-        """Serve *folder* (asked for, starting at the last export) to the
-        network and put its address in the code."""
-        from helio.application.phone_share import Share, web_folder
-        p = self.win.project
-        if not folder:
-            start = web_folder(p.last_export_dir) or p.last_export_dir \
-                or str(self.win.prefs.value("export_folder", "")) or self.win.default_export_dir()
-            folder = QFileDialog.getExistingDirectory(self, "The web export to share", start)
-            if not folder:
-                return ""
-        folder = web_folder(folder) or folder
-        self.stop_share()
-        try:
-            self.win.phone_share = Share(folder)
-        except (OSError, RuntimeError) as e:
-            self.status.setText(str(e))
-            return ""
-        if not os.path.exists(os.path.join(folder, "index.html")):
-            self.status.setText("That folder has no index.html: the phone will see a list of "
-                                "its files.")
-        self.url.setText(self.win.phone_share.url)
-        self.win.flash(f"Sharing {os.path.basename(folder)} on the network.")
-        return self.win.phone_share.url
-
-    def stop_share(self):
-        sh = getattr(self.win, "phone_share", None)
-        if sh is not None:
-            sh.stop()
-            self.win.phone_share = None
-        self._preview()
+        self.status.setText(problem if problem else f"Opens {url}")
 
     def save(self, path: str = "") -> str:
         from helio.application.export_web import qr_png

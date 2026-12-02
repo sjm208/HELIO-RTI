@@ -38,16 +38,28 @@ ai._open(urllib.request.Request("https://example.org/v1"), 1, lambda req, t: see
 check("a test opener still receives the request", seen == ["https://example.org/v1"], seen)
 
 # A real server on this computer: an error page must still come back as an error.
-import tempfile  # noqa: E402
-from helio.application.phone_share import Share, is_this_computer  # noqa: E402
-share = Share(tempfile.mkdtemp(prefix="helio_ai_"), host="127.0.0.1")
+import http.server  # noqa: E402
+import threading  # noqa: E402
+from helio.application.web_address import is_this_computer  # noqa: E402
+
+
+class _NotFound(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        self.send_error(404)
+
+    def log_message(self, *a):
+        pass
+
+
+server = http.server.HTTPServer(("127.0.0.1", 0), _NotFound)
+threading.Thread(target=server.serve_forever, daemon=True).start()
 try:
-    ai._open(urllib.request.Request(f"http://127.0.0.1:{share.port}/missing"), 5, None)
+    ai._open(urllib.request.Request(f"http://127.0.0.1:{server.server_address[1]}/missing"), 5, None)
     err = ""
 except Exception as exc:  # noqa: BLE001
     err = str(exc)
 finally:
-    share.stop()
+    server.shutdown()
 check("an http error from the server is reported, not returned as a page", "404" in err, err[:120])
 
 check("localhost, 127.x, ::1 and 0.0.0.0 are this computer",
