@@ -274,6 +274,10 @@ the Rust kernels.
 
 Helio implements published methods: photometric stereo, normal integration, RTI bases and relief visualisation. The papers behind each stage are listed in [docs/REFERENCES.md](docs/REFERENCES.md), and the same list is in the app's help.
 
+## Security
+
+Dependencies are checked with pip-audit and the code with Bandit on every push and weekly; the history has been scanned for secrets with gitleaks. The last full audit (December 2026) found no known vulnerable dependencies and no medium or high code findings. See [SECURITY.md](SECURITY.md) for what is checked and how to report a problem.
+
 ## Licence
 
 MIT: see [LICENSE](LICENSE). Third-party notices are in

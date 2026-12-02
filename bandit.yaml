@@ -1,0 +1,4 @@
+# Bandit settings: bandit -c bandit.yaml -r . -x ./tests
+# B608 (SQL built from strings) is skipped: Helio uses no database. The strings it
+# flags are README and HTML text written into exports.
+skips: ["B608"]

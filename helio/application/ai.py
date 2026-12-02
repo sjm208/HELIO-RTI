@@ -27,6 +27,7 @@ import json
 import os
 import re
 import urllib.error
+import urllib.parse
 import urllib.request
 from typing import Callable
 
@@ -87,9 +88,14 @@ def _open(req, timeout, opener):
     try:
         if opener is not None:
             return opener(req, timeout)
-        if req.full_url.startswith("http://localhost"):
-            return urllib.request.urlopen(req, timeout=timeout)
-        return urllib.request.urlopen(req, timeout=timeout, context=_ssl_context())
+        parts = urllib.parse.urlsplit(req.full_url)
+        host = (parts.hostname or "").lower()
+        if parts.scheme == "https":
+            return urllib.request.urlopen(req, timeout=timeout, context=_ssl_context())  # nosec B310 - https only
+        if parts.scheme == "http" and host in ("localhost", "127.0.0.1", "::1"):
+            return urllib.request.urlopen(req, timeout=timeout)  # nosec B310 - a model on this computer
+        raise RuntimeError(f"Not connecting to {req.full_url}: use an https:// address, or "
+                           "http://localhost for a model running on this computer.")
     except urllib.error.HTTPError as exc:
         body = ""
         try:

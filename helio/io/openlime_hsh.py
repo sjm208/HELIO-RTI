@@ -375,7 +375,7 @@ def export(out_dir: str, read: Callable[[int], np.ndarray], lights: np.ndarray, 
         with open(q, "w", encoding="utf-8", newline="\r\n" if name.endswith(".bat") else "\n") as f:
             f.write(text)
         if name.endswith(".command"):
-            os.chmod(q, 0o755)                 # double-clickable in the Finder
+            os.chmod(q, 0o755)  # nosec B103 - double-clickable in the Finder
         files.append(q)
     if progress:
         progress("Done", 1.0)

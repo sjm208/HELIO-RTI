@@ -69,9 +69,22 @@ def main():
         body = urllib.request.urlopen(sh.url, timeout=5).read().decode()
     except Exception as ex:
         body = str(ex)
+
+    def status(url):
+        try:
+            return urllib.request.urlopen(url, timeout=5).status
+        except urllib.error.HTTPError as e:
+            return e.code
+    import urllib.error
+    root = f"http://127.0.0.1:{sh.port}/"
+    no_token = status(root + "index.html")
+    os.makedirs(os.path.join(site, "tiles"), exist_ok=True)     # a folder with no index.html
+    listing = status(sh.url.rsplit("/", 1)[0] + "/tiles/")
     sh.stop()
     check("a web export is shared from this Mac, its index.html at the address",
           "relief" in body and sh.url.endswith("/index.html"), body[:80])
+    check("without the link's token nothing is served", no_token == 404, no_token)
+    check("the shared folder is never listed", listing == 404, listing)
     w.close()
     app.processEvents()
     print("\n" + "=" * 60)

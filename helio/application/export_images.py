@@ -530,7 +530,7 @@ def sharable_launchers(folder: str) -> list[str]:
     mp = os.path.join(folder, "1_Mac.command")
     with open(mp, "w") as f:
         f.write(mac)
-    os.chmod(mp, 0o755)
+    os.chmod(mp, 0o755)  # nosec B103 - a launcher script the user double-clicks
     wp = os.path.join(folder, "2_Win.bat")
     with open(wp, "w") as f:
         f.write('@echo off\ncd /d "%~dp0"\nstart http://localhost:8000/index.html?v=' + cb

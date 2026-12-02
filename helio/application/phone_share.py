@@ -14,10 +14,12 @@ import functools
 import http.server
 import os
 import re
+import secrets
 import socket
+import urllib.parse
 import threading
 
-LOCAL_HOSTS = ("localhost", "127.0.0.1", "0.0.0.0", "::1", "[::1]")
+LOCAL_HOSTS = ("localhost", "127.0.0.1", "0.0.0.0", "::1", "[::1]")  # nosec B104 - names to warn about, not bound
 
 
 def tidy_url(text: str) -> tuple[str, str]:
@@ -66,8 +68,35 @@ def lan_address() -> str:
 
 
 class _Quiet(http.server.SimpleHTTPRequestHandler):
+    """Serves the shared folder only under /<token>/, never lists a folder.
+
+    The share is reachable by anything on the same network, which in a library
+    or university is a lot of machines. The random token in the address means
+    only someone given the link (or the QR code) can open the export."""
+    token = ""
+
     def log_message(self, *a):                     # no lines on the terminal per request
         pass
+
+    def _inside(self) -> str | None:
+        """The request path below /<token>/, or None when it is not under it."""
+        prefix = f"/{self.token}/"
+        clean = urllib.parse.urlsplit(self.path).path
+        if not self.token or not (clean + "/").startswith(prefix):
+            return None
+        return "/" + clean[len(prefix):]
+
+    def send_head(self):
+        inside = self._inside()
+        if inside is None:
+            self.send_error(404)
+            return None
+        self.path = inside
+        return super().send_head()
+
+    def list_directory(self, path):
+        self.send_error(404)
+        return None
 
     def end_headers(self):
         self.send_header("Cache-Control", "no-store")    # a re-export shows at once
@@ -87,11 +116,14 @@ class Share:
         self.host = host or lan_address()
         if not self.host:
             raise RuntimeError("This Mac is not on a network: join the same Wi-Fi as the phone.")
-        handler = functools.partial(_Quiet, directory=self.folder)
+        self.token = secrets.token_urlsafe(12)
+        handler = functools.partial(type("_Handler", (_Quiet,), {"token": self.token}),
+                                    directory=self.folder)
         last = None
         for port in self.PORTS:
             try:
-                self.server = http.server.ThreadingHTTPServer(("0.0.0.0", port), handler)
+                # This Mac's own network address only, not every interface.
+                self.server = http.server.ThreadingHTTPServer((self.host, port), handler)
                 break
             except OSError as e:
                 last = e
@@ -106,7 +138,7 @@ class Share:
     @property
     def url(self) -> str:
         page = "index.html" if os.path.exists(os.path.join(self.folder, "index.html")) else ""
-        return f"http://{self.host}:{self.port}/{page}"
+        return f"http://{self.host}:{self.port}/{self.token}/{page}"
 
     def stop(self):
         if getattr(self, "server", None) is not None:
