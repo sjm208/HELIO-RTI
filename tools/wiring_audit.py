@@ -29,7 +29,7 @@ SOURCES = []
 for base, dirs, files in os.walk(ROOT):
     dirs[:] = [d for d in dirs
                if d not in {"dist", "dist_intel", "build", "build_intel",
-                            "__pycache__", ".git", "tests", "tools", "help_images"}]
+                            "__pycache__", ".git", "tests", "tools"}]
     for f in files:
         if f.endswith(".py"):
             SOURCES.append(os.path.join(base, f))

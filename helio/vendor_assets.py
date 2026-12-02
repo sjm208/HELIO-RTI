@@ -14,13 +14,12 @@ late, which is the worst way to fail.
 The libraries are ~1 MB together, against exports that embed base64 meshes and
 whole tile pyramids. They are well under 1% of what they are there to display.
 
-Lookup follows the same candidate-path pattern as ``helio_help``'s
-``help_images``: source tree first, then the places py2app puts data files.
+Lookup tries the source tree first, then the places py2app and PyInstaller put
+data files.
 
-Missing assets raise. The help_images comment in setup.py records what silence
-costs — a bundle that shipped a help page of blank gaps, with nothing erroring,
-unnoticed until a user mentioned it. A viewer with no three.js is a white
-rectangle, so this says so at export time instead.
+Missing assets raise. A bundled asset that goes missing silently is found late,
+by a user; a viewer with no three.js is a white rectangle, so this says so at
+export time instead.
 """
 
 from __future__ import annotations
