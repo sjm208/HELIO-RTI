@@ -216,7 +216,6 @@ tests/            test scripts, fixtures and golden images
 tools/            audits, benchmarks and the golden-image maker
 docs/             notes, benchmarks and explainers
 packaging/        icons, installer art and disk-image files
-promotion/        the product page
 ```
 
 <details>

@@ -39,7 +39,7 @@ def main():
         return FAIL + 1
     d = json.load(open(js))
     text = open(md).read()
-    check("the paste block is in it", "## Paste this to Claude" in text and "FAILURES:" in text and "WARNINGS:" in text)
+    check("the paste block is in it", "## Summary to paste into an issue" in text and "FAILURES:" in text and "WARNINGS:" in text)
     check("no part crashed", not d["crashes"], d["crashes"][:1])
     parts = {r["part"] for r in d["rows"]}
     check("every asked-for part reported", {"environment", "imports", "solve", "workspaces", "exports"} <= parts, parts)

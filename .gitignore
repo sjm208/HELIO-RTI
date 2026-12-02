@@ -70,7 +70,6 @@ packaging/helio3_dmg_background.png.bak
 /helio_core_rs/wheelhouse/
 /helio_core_rs/target/
 # The promotion page's raw window captures (the page uses the compressed img/)
-/promotion/screenshots/
 
 # The test photographs are kept out of the public copy (tests find them through
 # HELIO_TEST_IMAGES), and the pictures the tests and tools write are output

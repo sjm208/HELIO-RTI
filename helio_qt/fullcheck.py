@@ -1145,7 +1145,7 @@ def build_markdown(rows, meta, args, wall, crashes):
     L.append("# Helio full check\n")
     L.append(f"{datetime.datetime.now().isoformat(timespec='seconds')} · {wall / 60:.1f} min · "
              f"**{counts[OK]} ok · {counts[FAIL]} FAIL · {counts[WARN]} warn · {counts[SKIP]} skipped**\n")
-    L.append("## Paste this to Claude\n")
+    L.append("## Summary to paste into an issue\n")
     L.append("```")
     L.append(f"Helio full check — {counts[FAIL]} failures, {counts[WARN]} warnings, {counts[OK]} ok")
     for k in ("python", "platform", "kernels", "opengl", "machine", "capture", "photographs", "solve"):
@@ -1281,7 +1281,7 @@ def main(argv=None):
     print(f"Done in {(time.time() - t0) / 60:.1f} min: {sum(r['status'] == OK for r in rows)} ok, {n_fail} FAIL, "
           f"{sum(r['status'] == WARN for r in rows)} warnings, {sum(r['status'] == SKIP for r in rows)} skipped")
     print(f"Report: {os.path.join(args.out, 'REPORT.md')}")
-    print("Open it and paste the block under 'Paste this to Claude' back to me; "
+    print("Open it and paste the summary block into an issue; "
           f"the screenshots are in {os.path.join(args.out, 'screenshots')}")
     return 1 if n_fail else 0
 

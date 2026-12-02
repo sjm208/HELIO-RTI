@@ -1,13 +1,13 @@
 # Builds and tests the Rust kernels (helio_core_rs) on real Apple silicon, so the macOS
 # build is proven without a Mac at hand.  macOS runner minutes are billed at 10x on private
-# repositories, so this runs only when this file changes on the working branch, or by hand
-# (Actions > macOS (Apple silicon) > Run workflow, once the file is on the default branch).
+# repositories, so this runs only when this file changes, or by hand
+# (Actions > macOS (Apple silicon) > Run workflow).
 name: macOS (Apple silicon)
 
 on:
   workflow_dispatch:
   push:
-    branches: [claude/serene-mccarthy-wvdrix]
+    branches: [main]
     paths: [".github/workflows/macos.yml"]
 
 jobs:
