@@ -40,7 +40,6 @@ def main():
     from PySide6.QtWidgets import QApplication
     app = QApplication(sys.argv)
     import helio_qt.window as hw
-    import helio_qt.inspect_ws as iw
     hw.QMessageBox.warning = staticmethod(lambda *a, **k: None)
     hw.QMessageBox.question = staticmethod(lambda *a, **k: hw.QMessageBox.StandardButton.Discard)
     from tools import make_golden as G

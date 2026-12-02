@@ -10,7 +10,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from helio.data_manager import DataManager
 from helio.core.shading_engines import (
-    get_shading_engine, implemented_engines, _ENGINE_DISPATCH,
+    get_shading_engine, _ENGINE_DISPATCH,
 )
 
 PASS = 0

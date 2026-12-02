@@ -9,20 +9,18 @@ is the real one and nothing pretends to work.
 from __future__ import annotations
 
 import math
-import os
 
 from PySide6.QtCore import QSize, Qt
-from PySide6.QtWidgets import (QCheckBox, QComboBox, QGridLayout, QHBoxLayout, QLabel, QPushButton,
-                               QListWidget, QListWidgetItem, QProgressBar, QScrollArea,
-                               QStackedWidget, QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QCheckBox, QComboBox, QGridLayout, QHBoxLayout, QPushButton,
+                               QListWidget, QListWidgetItem, QScrollArea,
+                               QVBoxLayout, QWidget)
 
-from helio_qt import icons
 from helio_qt.publish_catalog import DESTINATIONS, PRESETS
 
 # Ticked when Publish first opens: nothing; you tick what you need, or pick a preset.
 DEFAULT_FORMATS: tuple[str, ...] = ()
-from helio_qt.state import CLASSIC, NEED_LIGHTS, NEED_SOLVE
-from helio_qt.widgets import (Card, FrameList, LightDome, Viewport, button, fit_list, label,
+from helio_qt.state import CLASSIC
+from helio_qt.widgets import (Card, button, fit_list, label,
                               panel, rule)
 
 SIDE_W, INSPECTOR_W = 300, 320
@@ -294,7 +292,6 @@ class PublishWorkspace(Workspace):
 
     def _build_model_options(self, mb):
         """What the model files are made for: textures, solid and colour."""
-        from PySide6.QtWidgets import QCheckBox
         from helio.application.exports import MESH_TARGETS
         from helio_qt.controls import Segmented
         mb.addWidget(label("Made for", "secondary"))
@@ -373,7 +370,6 @@ class PublishWorkspace(Workspace):
 
     # ── the publication sheet's choices ────────────────────────────────
     def _build_sheet_box(self, il):
-        from PySide6.QtWidgets import QCheckBox
         self.sheet_box = QWidget()
         sb = QVBoxLayout(self.sheet_box)
         sb.setContentsMargins(0, 0, 0, 0)

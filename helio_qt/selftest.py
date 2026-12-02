@@ -66,7 +66,6 @@ def run(out_dir: str = "") -> int:
         import matplotlib
         import numpy
         import PIL
-        import qrcode
         import scipy
         import skimage
         import tifffile

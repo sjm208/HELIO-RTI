@@ -3,7 +3,6 @@ Image loading / processing / headless-render helpers.
 """
 
 from __future__ import annotations
-from typing import Optional
 import logging
 import numpy as np
 

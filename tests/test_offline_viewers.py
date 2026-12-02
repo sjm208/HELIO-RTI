@@ -16,7 +16,6 @@ rather than the mechanism, so it keeps holding if the libraries are later
 updated, re-vendored, or replaced.
 """
 import os, re, sys, tempfile
-import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 os.chdir(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))

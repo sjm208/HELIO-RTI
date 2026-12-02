@@ -1,7 +1,6 @@
 """Application-wide constants, paths, and default values."""
 
 import os
-import multiprocessing
 import tempfile
 
 # ── Optional dependencies ──────────────────────────────────────────

@@ -15,7 +15,6 @@ specular views have something to show), and checks:
 
     python tests/test_view_controls.py
 """
-import math
 import os
 import sys
 import tempfile

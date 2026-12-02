@@ -32,7 +32,7 @@ def main():
     os.environ.setdefault("HELIO_QT_SETTINGS", os.path.join(tempfile.mkdtemp(), "q.ini"))
     os.environ.setdefault("HELIO_PREFS", os.path.join(tempfile.mkdtemp(), "p.json"))
     import numpy as np
-    from PySide6.QtCore import QPoint, Qt
+    from PySide6.QtCore import Qt
     from PySide6.QtTest import QTest
     from PySide6.QtWidgets import QApplication
     app = QApplication.instance() or QApplication(sys.argv)

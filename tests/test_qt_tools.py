@@ -130,7 +130,6 @@ def main():
           and all(a is not None and a.dtype == np.float32 and a.shape == (r.h, r.w) for a in arrs))
 
     print("\nInspect details carried from the classic panel")
-    import time as _t
     from PySide6.QtCore import QEvent, QPointF, Qt
     from PySide6.QtGui import QMouseEvent
     w.go_workspace("Inspect")

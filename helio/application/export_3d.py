@@ -471,7 +471,7 @@ def mesh_export(D, filepath: str, file_format: str, *, ss: dict, options: dict |
                 cv2.imwrite(os.path.join(_dir, _nrm),
                             cv2.cvtColor(nm_rgb_separate, cv2.COLOR_RGB2BGR))
                 with open(os.path.join(_dir, f"{_bn}.mtl"), 'w') as _m:
-                    _m.write(f"newmtl helio\nKa 1 1 1\nKd 1 1 1\nKs 0 0 0\n")
+                    _m.write("newmtl helio\nKa 1 1 1\nKd 1 1 1\nKs 0 0 0\n")
                     _m.write(f"map_Kd {_alb}\nnorm {_nrm}\n")
                 progress(f'Writing OBJ ({len(faces_final):,} faces)…', 0.65)
                 _vn = all_vnormals[:len(verts_final)]

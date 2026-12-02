@@ -18,15 +18,15 @@ import math
 import os
 
 import numpy as np
-from PySide6.QtCore import QObject, QPointF, QRectF, QRunnable, QSize, Qt, QThreadPool, Signal
+from PySide6.QtCore import QObject, QRectF, QRunnable, QSize, Qt, QThreadPool, Signal
 from PySide6.QtGui import QBrush, QColor, QPen
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QDoubleSpinBox, QGraphicsEllipseItem,
                                QGraphicsPixmapItem, QHBoxLayout, QLabel, QListWidget,
-                               QListWidgetItem, QScrollArea, QStackedWidget, QVBoxLayout, QWidget)
+                               QListWidgetItem, QStackedWidget, QVBoxLayout, QWidget)
 
 from helio_qt.controls import ParamRow, Section, Segmented
 from helio_qt.widgets import (Card, FrameList, LightDome, Viewport, button, fit_list, label,
-                              panel, pixmap_from_array, rule)
+                              panel, pixmap_from_array)
 
 
 def _frames_worded(numbers: list[int]) -> str:
@@ -297,7 +297,6 @@ class CaptureWorkspace:
 
     def build(self):
         from helio_qt import icons  # noqa: F401  (recolour uses it)
-        from helio_qt.state import CLASSIC
         from helio_qt.workspaces import INSPECTOR_W, SIDE_W, _list, _page
         from helio.domain.view_controls import Control
         store = self.win.prefs

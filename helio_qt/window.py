@@ -2810,7 +2810,6 @@ class MainWindow(QMainWindow):
 
     def load_ambient(self):
         """The lights-off photograph: the light the lit frames share, subtracted before the solve."""
-        import cv2
         path, _ = QFileDialog.getOpenFileName(
             self, "A photograph with the lamps off (everything else as for the lit frames)",
             str(self.prefs.value("last_folder", "")) or os.path.dirname(self.project.images[0]),

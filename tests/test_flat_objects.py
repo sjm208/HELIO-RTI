@@ -21,7 +21,6 @@ solves it as the app does, and checks:
 
     python tests/test_flat_objects.py
 """
-import dataclasses
 import os
 import sys
 import tempfile

@@ -255,7 +255,6 @@ def _dome_not_regularised():
 
 def _launcher():
     """The folder opens itself: serve.py answers range requests; the page explains a black screen."""
-    import socket
     import threading
     import urllib.request
     for f in ("serve.py", "Open viewer.command", "Open viewer.bat"):

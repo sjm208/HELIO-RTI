@@ -1,0 +1,10 @@
+# Ruff settings (https://docs.astral.sh/ruff/). Run:  ruff check .
+target-version = "py312"
+extend-exclude = ["helio/vendor"]
+
+[lint]
+# F: Pyflakes (undefined names, unused imports, names defined twice)
+# E9: syntax errors
+select = ["F", "E9"]
+# Unused local variables are tidied as the code is worked on, not in one sweep.
+ignore = ["F841"]

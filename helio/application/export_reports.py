@@ -89,7 +89,6 @@ def publication_sheet(D, filepath: str, *, draw: Callable, selected, options: di
     # a GUI backend (TkAgg) from a background thread; it will hang/crash.
     import matplotlib
     matplotlib.use('Agg')
-    import matplotlib.pyplot as _plt_agg
     import matplotlib.pyplot as plt  # rebind module-level plt for this scope
     progress(("Setting up..."))
     print("[Publisher] Assembling Publication Graphic...")

@@ -7,7 +7,6 @@ No UI or file I/O is performed here.
 
 import gc
 import logging
-from typing import Optional
 
 import numpy as np
 

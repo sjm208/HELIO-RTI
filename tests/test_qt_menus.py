@@ -42,7 +42,6 @@ def main():
     print("=" * 60)
     print("Every menu item no other test reaches")
     print("=" * 60)
-    from PySide6.QtCore import QUrl
     from PySide6.QtGui import QDesktopServices
     from PySide6.QtWidgets import QApplication, QDialog, QFileDialog, QMessageBox
     app = QApplication(sys.argv)
@@ -202,7 +201,6 @@ def main():
     p.update_settings(normal_engine=was)
 
     print("\nProcess")
-    from helio.domain.registry import NORMAL_SOLVERS
     names = [sid.split(":", 1)[1] for sid in reg.specs if sid.startswith("process.solver:")]
     picked = []
     for name in names:

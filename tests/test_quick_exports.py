@@ -18,7 +18,6 @@ and the profile path it would use is a scratch one.
     python tests/test_quick_exports.py
 """
 import json
-import math
 import os
 import struct
 import sys
@@ -29,7 +28,6 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 os.environ["HELIO_QT_SETTINGS"] = os.path.join(tempfile.mkdtemp(prefix="helio_qt_"), "prefs.ini")
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
-import numpy as np
 
 PASS = FAIL = 0
 

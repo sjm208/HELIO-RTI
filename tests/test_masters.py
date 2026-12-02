@@ -73,7 +73,7 @@ def main():
                         annotations=[A.make("rect", [(5, 5), (30, 25)], color="#00ff00", text="Stamp"),
                                      A.make("dot", [(40, 40)], text="Pin")])
     try:
-        from pxr import Usd, UsdGeom, UsdLux, UsdUtils
+        from pxr import Usd, UsdGeom, UsdLux, UsdUtils  # noqa: F401 (UsdUtils: checks the USD utilities are installed)
         st = Usd.Stage.Open(us2[0])
         p = st.GetDefaultPrim()
         mat = p.GetVariantSet("material")

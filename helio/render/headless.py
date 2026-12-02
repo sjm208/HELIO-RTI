@@ -23,7 +23,6 @@ def headless_render_main(
 
     h, w = normals.shape[:2] if normals is not None else depth.shape[:2]
     from helio.core.shading_engines import render_shading
-    from helio.io.image_loader import headless_render_worker
     from helio.data_manager import DataManager
 
     dm = DataManager()

@@ -20,7 +20,7 @@ from PySide6.QtWidgets import (QComboBox, QDoubleSpinBox, QHBoxLayout, QListWidg
                                QVBoxLayout, QWidget)
 
 from helio_qt.controls import Section, Segmented, VScroll
-from helio_qt.widgets import Viewport, button, fit_list, label, panel, rule
+from helio_qt.widgets import Viewport, button, fit_list, label, panel
 
 
 class MeasureWorkspace:

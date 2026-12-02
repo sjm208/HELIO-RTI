@@ -100,7 +100,7 @@ def main():
     v.set_surface(depth, flat_n, np.full((H, W, 3), 128, np.uint8), scale_mm=0.1, z_mm_per_unit=2.0, full_size=(W, H))
     A, cell, unit = v.flood_scale()
     d01 = v.data["depth"]
-    check(f"mm: height above the lowest = true px of height x 2 mm per px of height; a cell is 0.1 mm",
+    check("mm: height above the lowest = true px of height x 2 mm per px of height; a cell is 0.1 mm",
           unit == "mm" and abs(cell - 0.1) < 1e-12
           and abs(A - v.data["s_px"] * v.full_px[0] * 2.0) < 1e-9
           and abs(v.flood_range() - (d01.max() - d01.min()) * A) < 1e-9)

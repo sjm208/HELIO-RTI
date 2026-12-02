@@ -20,7 +20,6 @@ from dataclasses import asdict, dataclass, fields
 
 # One list of each, in dropdown order: helio.domain.registry (it had drifted: this copy
 # lacked the two depth methods added on 2026-10-07, so the full check never ran them).
-from helio.domain.registry import DEPTH_METHODS as DEPTH_INTEGRATORS  # noqa: E402
 from helio.domain.registry import NORMAL_SOLVERS  # noqa: E402,F401
 LEGACY_NORMAL_ALIASES = {"PyTorch Deep PS": "Uncalibrated PCA",
                          # renamed 2026-11: it weights mid-tones; it is not a metal solver

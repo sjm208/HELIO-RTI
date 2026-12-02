@@ -6,12 +6,10 @@ Used by Helio_Pro.py methods and callable from tests or headless scripts.
 
 from __future__ import annotations
 
-from helio.core.frame_read import read_frame
 
 import gc
 import math
 import os
-from concurrent.futures import ProcessPoolExecutor
 from typing import Callable, Optional
 
 import cv2
@@ -21,14 +19,12 @@ from scipy.ndimage import uniform_filter
 import logging
 _log = logging.getLogger(__name__)
 
-from helio.utils import aggressive_cleanup
 from helio.core.depth_integration import (
     frankot_chellappa,
-    simchony_depth_integration,
 )
 from helio.core.frames import depth_slopes, normal_divergence, normal_slopes
 
-from helio.config import HAS_RVT, MESH_MAX_RES
+from helio.config import HAS_RVT
 
 if HAS_RVT:
     import rvt.vis
@@ -1855,8 +1851,6 @@ def generate_dzi(
 
     Returns path to the .dzi manifest file.
     """
-    import math as _math
-    import os
 
     os.makedirs(output_dir, exist_ok=True)
     h, w = image_array.shape[:2]
@@ -1929,7 +1923,6 @@ def default_ring_positions(n: int) -> list[tuple[float, float, float]]:
     Returns *n* (x, y, z) vectors distributed across elevation rings:
       8 at 60°, 16 at 38°, 32 at 22°, remainder at zenith.
     """
-    import math as _math
     vecs, remaining = [], n
     for cap, elev in [(8, 60), (16, 38), (32, 22)]:
         count = min(remaining, cap)

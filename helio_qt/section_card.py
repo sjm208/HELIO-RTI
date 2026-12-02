@@ -521,7 +521,6 @@ class SectionCard(QFrame):
     def save_drawing(self, win, name: str, extra: dict | None = None):
         """The section drawing: SVG (to a stated scale, with a title block), DXF, and a series' CSV, asked where."""
         from PySide6.QtWidgets import QFileDialog
-        from helio.application.section_export import section_dxf, section_svg, series_csv
         from helio_qt.publish import file_stem
         prof = self.prof
         if not prof:

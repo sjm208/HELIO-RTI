@@ -257,7 +257,6 @@ def main():
     fx = w._plate_facts()
     check("the publication plate's method will say it", abs(fx.get("flash_spread", 0) - 2.71) < 0.1,
           fx.get("flash_spread"))
-    from helio.application.plate_doc import Facts
     import inspect
     src = inspect.getsource(__import__("helio.application.plate_doc", fromlist=["x"]))
     check("…in the method's words", "grey card in the shot" in src and "evened against" in src)

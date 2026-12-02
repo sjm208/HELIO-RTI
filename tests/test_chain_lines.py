@@ -61,7 +61,7 @@ def sheet(h=700, w=1400, seed=1):
 
 
 def main():
-    from helio.application.chain_lines import (LINE_KINDS, SOURCES, TRANSMISSIVE_NOTE, along, count_along,
+    from helio.application.chain_lines import (LINE_KINDS, SOURCES, along, count_along,
                                                pictures)
 
     print("Counting on a made sheet")

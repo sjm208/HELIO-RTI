@@ -7,7 +7,6 @@ here — the viewer communicates via shared memory only.
 """
 
 import os
-import sys
 import time
 import logging
 import numpy as np
@@ -201,7 +200,6 @@ def run_opengl_viewer(img_rgb, raw_depth_full, raw_depth_hp, normal_map, shared,
         hud = None
         hud_counter = None
         try:
-            from vispy.scene import widgets
             w_c, h_c = canvas.size
             hud = visuals.Text(
                 '[S] Screenshot  |  [R] Reset  |  [C] Clay  |  Shift+Drag: Pan  |  Arrow Keys: Relight  |  Scroll: Zoom',

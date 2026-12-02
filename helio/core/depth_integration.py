@@ -178,7 +178,7 @@ def simchony_depth_integration(normals):
             den[0, 0] = 1.
         Z[y0:y1] = D[y0:y1] / den
     by_rows(band, h, w, parts=max(1, min(h, h * w // 2_000_000)))
-    del D
+    D = None                 # release the spectrum before the inverse transform
     Z[0, 0] = 0.
     return iD(Z).astype(np.float32)
 
@@ -235,7 +235,7 @@ def frankot_chellappa(nx, ny):
             denom[0, 0] = 1.0
         Z[y0:y1] = (-1j * un[None, :] * fx[y0:y1] - 1j * vn[y0:y1, None] * fy[y0:y1]) / (denom + 1e-10)
     by_rows(band, h, fx.shape[1], parts=max(1, min(h, fx.size // 1_000_000)))
-    del fx, fy
+    fx = fy = None           # release the gradient spectra
     Z[0, 0] = 0.0
     try:
         z = sf.irfft2(Z, s=(h, w), workers=-1)

@@ -134,7 +134,6 @@ def main():
           1.0 <= condition_number(L) < 10, condition_number(L))
 
     print("\nThe real test capture")
-    import glob
     real = sorted(glob.glob(os.path.join(test_images() or "", "*.jpeg")))
     if len(real) >= 3:
         h, w = cv2.imread(real[0], cv2.IMREAD_GRAYSCALE).shape

@@ -320,7 +320,6 @@ def main():
 
     print("\nA ball too dark to find: marked by hand")
     hw.QMessageBox.question = staticmethod(lambda *a, **k: hw.QMessageBox.StandardButton.Discard)
-    from PySide6.QtCore import QPoint as _QP
     from PySide6.QtCore import Qt as _Qt
     from PySide6.QtTest import QTest as _QT
     from helio.core.sphere import calibrate

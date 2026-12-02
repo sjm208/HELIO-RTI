@@ -176,7 +176,6 @@ def main():
             check(f"{key} written while turned", False, f"{type(e).__name__}: {e}")
     import dataclasses
     import glob
-    import cv2
 
     class Big:                                  # a capture over 2400 px, measured in mm
         def __init__(self, d):

@@ -27,7 +27,7 @@ _log = logging.getLogger(__name__)
 
 import numpy as np
 
-from helio.config import DEFAULT_ENGINE_SETTINGS, SHARED_STATE_DEFAULTS
+from helio.config import SHARED_STATE_DEFAULTS
 
 
 class DataManager:

@@ -116,7 +116,7 @@ def main():
     import tempfile
     from tools import make_golden as G
     from helio.application import pipeline as P
-    from helio.application.render import render, to_display
+    from helio.application.render import render
     from helio.application.viewing import detail_image, screen_image, Display
     from helio.data_manager import DataManager
     from helio.domain import view_controls as VC

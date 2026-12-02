@@ -21,8 +21,6 @@ Check each one before believing it.
 """
 import os
 import re
-import sys
-from collections import defaultdict
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SOURCES = []

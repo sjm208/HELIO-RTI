@@ -45,7 +45,6 @@ def main():
     print("=" * 60)
     app = QApplication(sys.argv)
     import helio_qt.window as hw
-    import helio_qt.annotate as an
     hw.QMessageBox.warning = staticmethod(lambda *a, **k: None)
     w = hw.MainWindow(appearance="dark")
     w.resize(1440, 900)

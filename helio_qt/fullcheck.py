@@ -307,7 +307,6 @@ class Dialogs:
         self.save_dir = scratch
 
     def install(self):
-        from PySide6.QtCore import QUrl
         from PySide6.QtGui import QColor, QDesktopServices
         from PySide6.QtWidgets import (QApplication, QColorDialog, QDialog, QFileDialog, QInputDialog,
                                        QMenu, QMessageBox)
@@ -454,7 +453,6 @@ def _close_extras(app, w):
 
 def _load_capture(R, app, w, dlg, args):
     """Your session, your photographs (and lights), or a made capture, into the window."""
-    from helio.io import session as SE
     if args.session:
         with R.check("solve", f"open the session {os.path.basename(args.session)}"):
             ok = w.load_session_file(args.session, asked=True)
@@ -566,7 +564,6 @@ def _image_problems(img, name=""):
 
 
 def part_views(R, app, w, dlg, trap, args):
-    import copy
     import numpy as np
     from helio.application.viewing import Display, DETAIL_SKIP, detail_image, screen_image
     from helio.core import parallel

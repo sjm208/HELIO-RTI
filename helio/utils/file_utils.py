@@ -150,7 +150,7 @@ def _write_obj_sketchfab_zip(zip_path, bn,
         return buf.tobytes() if ok else b''
 
     mtl = [
-        f'newmtl helio_mat',
+        'newmtl helio_mat',
         'Ka 0.1 0.1 0.1', 'Kd 0.9 0.9 0.9', 'Ks 0.05 0.05 0.05',
         'Ns 10', 'illum 2',
         f'map_Kd {bn}_baseColor{_ext}',
@@ -169,7 +169,7 @@ def _write_obj_sketchfab_zip(zip_path, bn,
     _hdr_lines = [
         '# Helio Photometric Stereo 3D Export',
         '# UV-mapped OBJ -- Sketchfab / Blender / MorphoSource compatible',
-        f'mtllib {bn}.mtl', f'usemtl helio_mat', f'o {bn}',
+        f'mtllib {bn}.mtl', 'usemtl helio_mat', f'o {bn}',
     ]
     _vb_lod = _io_lod.StringIO()
     _np_lod.savetxt(_vb_lod, verts_final, fmt='v  %.6f %.6f %.6f')
@@ -249,7 +249,6 @@ def format_file_size(size_bytes):
         return f"{size_bytes / 1024 ** 3:.2f} GB"
 
 def get_temp_path(suffix=".png"):
-    import tempfile
     from helio.config import PUB_SHOT_DIR
     ensure_dir(PUB_SHOT_DIR)
     return os.path.join(PUB_SHOT_DIR, f"helio_tmp_{int(time.time() * 1e6)}_{suffix}")

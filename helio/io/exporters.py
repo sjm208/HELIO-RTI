@@ -519,9 +519,6 @@ import io as _io
 import json as _json
 import math as _math
 import os as _os
-import struct as _struct
-import zipfile as _zfm
-from typing import Callable, Optional
 
 import cv2 as _cv2
 import numpy as _np
@@ -631,7 +628,6 @@ def _glb_textures_jpeg(glb_path: str, quality: int = 92) -> None:
     lossless and three to four times the size), and rebuild its binary chunk.
     A photograph's colour and a smooth normal map lose nothing visible at 90+,
     so the bytes saved go to a larger texture and a finer mesh instead."""
-    import io as _io
     import json as _js
     import struct as _st
     from PIL import Image as _Img
@@ -1037,11 +1033,11 @@ def export_3d_mesh(
                          _cv2.cvtColor(nm_obj, _cv2.COLOR_RGB2BGR))
 
             with open(_os.path.join(_dir, f"{_bn}.mtl"), "w") as _m:
-                _m.write(f"newmtl helio\nKa 1 1 1\nKd 1 1 1\nKs 0 0 0\n")
+                _m.write("newmtl helio\nKa 1 1 1\nKd 1 1 1\nKs 0 0 0\n")
                 _m.write(f"map_Kd {_bn}_albedo.png\nnorm {_bn}_normal.png\n")
 
             with open(filepath, "w") as _of:
-                _of.write(f"# Helio — Photometric Stereo 3D Export\n")
+                _of.write("# Helio — Photometric Stereo 3D Export\n")
                 _of.write(f"mtllib {_bn}.mtl\nusemtl helio\n")
                 _CHUNK = 50000
                 for _i0 in range(0, len(verts_final), _CHUNK):
@@ -2845,7 +2841,6 @@ def export_combined_rti_viewer_html(
 
     Returns *out_path*.
     """
-    import io as _io
     import base64 as _b64
     import PIL.Image as _PIL
     import html
@@ -3379,7 +3374,6 @@ def export_normalmap_rti_viewer_html(
 
     Returns the path to *index.html*.
     """
-    import io as _io
     import base64 as _b64
     import PIL.Image as _PIL
     import html

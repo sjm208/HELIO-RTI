@@ -27,7 +27,7 @@ def problem(area, text):
 
 
 def main():
-    from PySide6.QtWidgets import QAbstractButton, QApplication, QLabel, QMenu
+    from PySide6.QtWidgets import QAbstractButton, QApplication, QLabel
     app = QApplication.instance() or QApplication([])
     from helio_qt import actions as A
     from helio_qt.window import MainWindow

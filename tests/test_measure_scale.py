@@ -155,7 +155,6 @@ def main():
 
     print("\nSession and re-solve")
     set_scale_photo = p.photo_scale()
-    from helio.io import session as SE
     check("the photograph scale is what is saved", abs(set_scale_photo - 0.05) < 1e-9)
     solve(1.0)
     check("solved at full size: result pixel = photograph pixel = 0.05", abs(p.scale_mm_per_px - 0.05) < 1e-9

@@ -73,7 +73,7 @@ def main():
           and full.work_scale == 1.0 and full.source_size == (640, 480))
     check("at 50% the result is 240 x 320 and says so", (half.h, half.w) == (240, 320) and half.work_scale == 0.5
           and half.source_size == (640, 480) and half.normals_full.shape == (240, 320, 3))
-    check(f"every array is at the reduced size (albedo, depth, PTM, previews)", half.albedo_rgb_full.shape[:2] == (240, 320)
+    check("every array is at the reduced size (albedo, depth, PTM, previews)", half.albedo_rgb_full.shape[:2] == (240, 320)
           and half.depth_poisson.shape == (240, 320) and half.ptm_coeffs.shape == (6, 240 * 320))
     check(f"peak memory falls to {peak_half / peak_full:.2f} of full size (under 0.45)", peak_half < 0.45 * peak_full, (peak_half, peak_full))
     check("the result keeps the user's settings (not the reduced ones)", half.settings.work_scale == 0.5 and half.settings.flash_ref == "")

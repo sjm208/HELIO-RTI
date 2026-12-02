@@ -97,7 +97,7 @@ def write_light_cube(path: str, frames, labels, *, mm_per_px: float = 0.0,
         px_per_mm = 1.0 / float(mm_per_px)
         kwargs["resolution"] = (px_per_mm, px_per_mm)
         meta["unit"] = "mm"
-    info = [f"Helio light cube", f"Object: {object_id or '(unnamed)'}",
+    info = ["Helio light cube", f"Object: {object_id or '(unnamed)'}",
             f"Slices: {len(fr)} light directions",
             "Z axis is light direction, not time or depth.",
             "Plot Z-axis Profile on a pixel to see its reflectance function."]

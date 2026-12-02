@@ -798,7 +798,7 @@ class InspectWorkspace:
         vl.addWidget(self.sec_measure)
 
         # The 3D relief's own settings, shown while it is on screen (VIEW-004)
-        from helio_qt.controls import ProfileChart, Segmented as _Seg
+        from helio_qt.controls import Segmented as _Seg
         from helio_qt.relief3d import MATERIAL_TIPS, MATERIALS
         from helio.application.viewer3d import CLAY as V3_CLAY
         # One panel for the 3D: the relief in the window and, when it is open,
@@ -2516,7 +2516,7 @@ class InspectWorkspace:
         # a light high overhead sweeps low (it would hardly move), and goes back on Stop
         self._sweep_restore = before if self.sweep.lowered else None
         if self.sweep.lowered:
-            from helio.application.viewing import SWEEP_MAX_EL, SWEEP_RAKE_EL
+            from helio.application.viewing import SWEEP_RAKE_EL
             self.win.flash(f"The light is overhead, where a sweep shows little: sweeping at "
                            f"{SWEEP_RAKE_EL:.0f}° and putting it back on Stop. Place it on the "
                            f"dome to sweep at another height.")
