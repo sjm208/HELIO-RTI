@@ -129,6 +129,8 @@ def build_export_settings(shared: dict, opts: MeshOptions, w: int, h: int, *, cr
 EXPORT_DEFAULTS = {
     "tex_size": "4096",          # helio.application.export_3d.TEXTURE_SIZES
     "tex_jpeg": 0,               # the colour textures as JPEG (normal maps stay PNG)
+    "tex_jpeg_all": 0,           # every map as JPEG, normal and displacement too (smallest)
+    "rti3d_size": "email",       # the one-file Relight and 3D viewers: export_web.RTI_3D_SIZES
     "mesh_watertight": 1,        # a closed solid with a base
     "mesh_vertex_colours": 1,    # colour on every point (PLY, OBJ with its maps)
     "export_colour": "photo",    # the colour every export carries: "photo" as solved, "matte" as Matte Relight

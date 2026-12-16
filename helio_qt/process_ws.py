@@ -238,6 +238,11 @@ class ProcessWorkspace:
         self.score_parts = label("", "caption", wrap=True)
         srow.addWidget(self.score_parts, 1)
         pl.addLayout(srow)
+        # What the score means for this solve, in plain words (process_tools.plain_verdict).
+        self.score_plain = label("", "", wrap=True)
+        self.score_plain.setMaximumWidth(900)
+        self.score_plain.setAccessibleName("What the score means")
+        pl.addWidget(self.score_plain)
         self.precision = label("", "secondary", wrap=True)
         self.precision.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         pl.addWidget(self.precision)
@@ -247,7 +252,15 @@ class ProcessWorkspace:
                                   "conditioning and the rating.")
         self.btn_explain.setCheckable(True)
         self.btn_explain.toggled.connect(lambda on: self.explain.setVisible(on))
-        pl.addWidget(self.btn_explain, 0, Qt.AlignmentFlag.AlignLeft)
+        self.btn_tips = button("How to shoot for a higher score", "quiet",
+                               "Help: what the score means, and how to shoot shiny or tooled "
+                               "objects so the photographs agree better.")
+        self.btn_tips.clicked.connect(lambda: self.win.show_help("The score and better captures"))
+        erow = QHBoxLayout()
+        erow.addWidget(self.btn_explain)
+        erow.addWidget(self.btn_tips)
+        erow.addStretch(1)
+        pl.addLayout(erow)
         self.explain = label(self.EXPLAIN, "secondary", wrap=True)
         self.explain.setTextFormat(Qt.TextFormat.RichText)
         self.explain.setMaximumWidth(720)
@@ -836,6 +849,14 @@ class ProcessWorkspace:
                        f"Y {info['mean_abs_y']:.4f}. Applied on the next Process.")
 
     EXPLAIN = (
+        "<p><b>A low score does not mean a bad result.</b> The score asks one strict question: "
+        "do the photographs agree, as they would on a perfectly dull, evenly lit surface? Shiny "
+        "leather, gilding, varnish and deep tooling never agree perfectly, so they score low "
+        "even when the relief looks excellent. Your eye reads how the surface changes from "
+        "point to point, and that comes through even when each angle is a few degrees out. "
+        "Judge a solve for looking by its pictures; check it with Measure › Accuracy check "
+        "before quoting heights or angles. Help › The score and better captures says how to shoot "
+        "shiny objects so they score higher.</p>"
         "<p><b>The score</b>, out of 100, is for ranking solves of this capture: higher is "
         "better. Run a few quick looks with different settings, then Process with the best one "
         "(Use these puts its settings back). Over 80 very good, 65 good, 50 fair.</p>"
@@ -1287,10 +1308,12 @@ class ProcessWorkspace:
         self.precision.setVisible(vis)
         self.score_big.setVisible(vis and getattr(self, "_score_ok", False))
         self.score_parts.setVisible(vis and getattr(self, "_score_ok", False))
+        self.score_plain.setVisible(vis and getattr(self, "_score_ok", False))
         if self.looks and self.looks[-1]["paths"] != p.solve_images():
             self.looks = []                         # another capture: its own quick looks
             self._draw_looks()
         self.btn_explain.setVisible(vis)
+        self.btn_tips.setVisible(vis)
         self.explain.setVisible(vis and self.btn_explain.isChecked())
         self.quick_head.setVisible(vis and q is not None)
         if q is not None:
@@ -1451,14 +1474,16 @@ class ProcessWorkspace:
         self._score_ok = sc is not None
         self.score_big.setVisible(sc is not None)
         self.score_parts.setVisible(sc is not None)
+        self.score_plain.setVisible(sc is not None)
         if sc is not None:
+            from helio.application.process_tools import plain_verdict
             self.score_big.setText(f"{sc['score']}  {sc['word']}")
+            self.score_plain.setText(plain_verdict(sc, getattr(r, "n_images", None)))
             bits = [f"{n} {p}/{o}" for n, p, o in sc["parts"]]
             if not any(n == "Flatness" for n, _p, _o in sc["parts"]):
                 bits.append("flatness: mark a grey patch or flat area to include it")
             from helio.application.process_tools import accuracy_note
             bits.append(accuracy_note(getattr(self.project, "accuracy", None)))
-            bits.append("consistency, not accuracy: a flatter solve can score higher")
             self.score_parts.setText("  ·  ".join(bits))
         if full is not None:
             rating, med, p95 = precision_rating(full, mask)

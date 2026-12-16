@@ -222,6 +222,26 @@ class PublishWorkspace(Workspace):
         it began (3D settings, Measure, the web package); they are one value."""
         from helio.domain.view_controls import Control
         from helio_qt.controls import ParamRow, Segmented
+        from helio.application.export_web import RTI_3D_SIZES
+        self.rti3d_box = QWidget()
+        rl = QVBoxLayout(self.rti3d_box)
+        rl.setContentsMargins(0, 0, 0, 0)
+        rl.setSpacing(6)
+        rl.addWidget(label("RELIGHT AND 3D VIEWER", "heading"))
+        rl.addWidget(label("Size", "secondary"))
+        self.rti3d_size = Segmented([(k, v[0].split(":")[0]) for k, v in RTI_3D_SIZES.items()],
+                                    {k: v[0] + (". Relight pictures up to "
+                                                f"{v[2] // 1024}K" + (", 3D up to "
+                                                f"{v[4][0][0] / 1e6:g} million points with "
+                                                f"{v[4][0][1] // 1024}K textures") + ".")
+                                     for k, v in RTI_3D_SIZES.items()})
+        self.rti3d_size.setToolTip("How much detail the one-file Relight and 3D viewer (and the "
+                                   "Combined RTI viewer) carry. For e-mail keeps the file under "
+                                   "50 MB; High and Highest keep more of a large capture's "
+                                   "detail, for a desktop browser.")
+        self.rti3d_size.chosen.connect(lambda k: self._set_export("rti3d_size", k))
+        rl.addWidget(self.rti3d_size)
+        il.addWidget(self.rti3d_box)
         self.mesh_box = QWidget()
         mb = QVBoxLayout(self.mesh_box)
         mb.setContentsMargins(0, 0, 0, 0)
@@ -318,11 +338,14 @@ class PublishWorkspace(Workspace):
         self.tex_size.chosen.connect(lambda k: self._set_export("tex_size", k))
         mb.addWidget(self.tex_size)
         mb.addWidget(label("Texture files", "secondary"))
-        self.tex_format = Segmented([("0", "PNG"), ("1", "JPEG")],
+        self.tex_format = Segmented([("0", "PNG"), ("1", "JPEG"), ("2", "JPEG, all maps")],
                                     {"0": "Lossless: archives and further work",
                                      "1": "About a quarter of the size: the web. The normal map "
-                                          "stays PNG, which JPEG would spoil"})
-        self.tex_format.chosen.connect(lambda k: self._set_export("tex_jpeg", int(k)))
+                                          "stays PNG, which JPEG would spoil",
+                                     "2": "Every map as JPEG, the normal, occlusion and "
+                                          "displacement maps and the model's own textures too: "
+                                          "the smallest, for an upload limit (Sketchfab)"})
+        self.tex_format.chosen.connect(self._set_tex_format)
         mb.addWidget(self.tex_format)
         self.chk_watertight = QCheckBox("Closed solid with a base")
         self.chk_watertight.setToolTip("Walls and a flat base under the relief: what printing and "
@@ -335,6 +358,10 @@ class PublishWorkspace(Workspace):
                                  "texture. Off for 3D printing and plain shape.")
         self.chk_vcol.toggled.connect(lambda on: self._set_export("mesh_vertex_colours", int(on)))
         mb.addWidget(self.chk_vcol)
+
+    def _set_tex_format(self, k):
+        self.win.shared["tex_jpeg_all"] = int(k == "2")
+        self._set_export("tex_jpeg", int(k != "0"))
 
     def _set_export(self, key, value):
         """A model choice Publish keeps for itself (never sent to the 3D viewer)."""
@@ -360,7 +387,7 @@ class PublishWorkspace(Workspace):
             sh.setdefault(k, v)
         self.export_colour.set_current(str(sh.get("export_colour") or "photo"))
         self.tex_size.set_current(str(sh["tex_size"]))
-        self.tex_format.set_current(str(int(sh["tex_jpeg"])))
+        self.tex_format.set_current("2" if sh.get("tex_jpeg_all") else str(int(sh["tex_jpeg"])))
         for box, key in ((self.chk_watertight, "mesh_watertight"), (self.chk_vcol, "mesh_vertex_colours")):
             box.blockSignals(True)
             box.setChecked(bool(sh[key]))
@@ -436,7 +463,7 @@ class PublishWorkspace(Workspace):
             row.addWidget(b_)
         sb.addLayout(row)
         self.btn_sheet_clear = button("Clear what was added", "quiet",
-                                      "Take the added pictures and sections off the sheet.")
+                                      "Take the added pictures, texts and sections off the sheet.")
         self.btn_sheet_clear.clicked.connect(self._clear_sheet_shots)
         sb.addWidget(self.btn_sheet_clear)
         self.chk_notes = QCheckBox("Your annotations on the large view")
@@ -445,9 +472,10 @@ class PublishWorkspace(Workspace):
                                   "n1, n2 … and is listed under the picture. Boxes stay the boxed details.")
         self.chk_notes.toggled.connect(lambda on: self.win.set_sheet_prefs(notes_on=bool(on)))
         sb.addWidget(self.chk_notes)
-        self.chk_compass = QCheckBox("Second page: lit from eight directions")
-        self.chk_compass.setToolTip("The surface relit from the eight compass points, round its "
-                                    "normal map.")
+        self.chk_compass = QCheckBox("Lit from eight directions, with the lights")
+        self.chk_compass.setToolTip("A section of the sheet: the surface relit from the eight "
+                                    "compass points, each where its light comes from, round a "
+                                    "diagram of where the capture's own lights were.")
         self.chk_compass.toggled.connect(lambda on: self.win.set_sheet_prefs(compass=bool(on)))
         sb.addWidget(self.chk_compass)
         self.chk_clay = QCheckBox("Clay 3D at an angle")
@@ -455,8 +483,11 @@ class PublishWorkspace(Workspace):
                                  "Needs the 3D relief opened once in Inspect.")
         self.chk_clay.toggled.connect(lambda on: self.win.set_sheet_prefs(clay=bool(on)))
         sb.addWidget(self.chk_clay)
-        self.chk_score = QCheckBox("The overall score, top right")
-        self.chk_score.setToolTip("The capture's score out of 100 beside the title.")
+        self.chk_score = QCheckBox("The capture's grade, top right")
+        self.chk_score.setToolTip("A grade in words beside the title: Measurement grade, Research "
+                                  "grade or Visual record, from how sure the surface directions "
+                                  "are, with that figure in degrees. Not the 0–100 ranking score, "
+                                  "which is for choosing between solves.")
         self.chk_score.toggled.connect(lambda on: self.win.set_sheet_prefs(hide_score=not on))
         sb.addWidget(self.chk_score)
         self.chk_capture_box = QCheckBox("The capture box (camera, lights, scale)")
@@ -555,7 +586,7 @@ class PublishWorkspace(Workspace):
             it.setForeground(self.sheet_list.palette().placeholderText())
             self.sheet_list.addItem(it)
             keys.append(("live", -1))
-        kinds = {"3d": "3D", "file": "picture", "tool": "from a tool"}
+        kinds = {"3d": "3D", "file": "picture", "tool": "from a tool", "view": "view"}
         for i, (cap, im, kind) in enumerate(shots):
             it = QListWidgetItem(f"{cap}  ({kinds.get(kind, kind)})")
             try:
@@ -565,10 +596,17 @@ class PublishWorkspace(Workspace):
                 pass
             self.sheet_list.addItem(it)
             keys.append(("picture", i))
+        for i, t in enumerate(getattr(w, "sheet_texts", [])):
+            first = " ".join(str(t[1]).split())[:70]
+            it = QListWidgetItem(f"{t[0]}  (text): {first}…")
+            it.setToolTip(str(t[1])[:600])
+            self.sheet_list.addItem(it)
+            keys.append(("text", i))
         self._sheet_row_keys = keys
         if not keys:
-            it = QListWidgetItem("Nothing added yet: sections from the 3D relief, 3D pictures, "
-                                 "pictures from files and the tools' results go here.")
+            it = QListWidgetItem("Nothing added yet: sections from the 3D relief, 3D pictures "
+                                 "(Add to Publication, ⇧⌘D, in Inspect), pictures from files, the "
+                                 "tools' results and AI reports go here.")
             it.setFlags(Qt.ItemFlag.NoItemFlags)
             self.sheet_list.addItem(it)
         self.sheet_list.setCurrentRow(min(cur, len(keys) - 1) if keys else -1)
@@ -582,11 +620,12 @@ class PublishWorkspace(Workspace):
 
     def _sheet_row_chosen(self):
         kind, i = self._sheet_key()
-        n_kind = len(getattr(self.win, "sheet_sections" if kind == "section" else "sheet_shots", []))
+        from helio_qt.window import SHEET_LISTS
+        n_kind = len(getattr(self.win, SHEET_LISTS.get(kind, "sheet_shots"), []))
         self.btn_sheet_show.setEnabled(kind in ("section", "live"))
-        self.btn_sheet_up.setEnabled(kind in ("section", "picture") and i > 0)
-        self.btn_sheet_down.setEnabled(kind in ("section", "picture") and i < n_kind - 1)
-        self.btn_sheet_remove.setEnabled(kind in ("section", "picture"))
+        self.btn_sheet_up.setEnabled(kind in ("section", "picture", "text") and i > 0)
+        self.btn_sheet_down.setEnabled(kind in ("section", "picture", "text") and i < n_kind - 1)
+        self.btn_sheet_remove.setEnabled(kind in ("section", "picture", "text"))
         self.btn_sheet_keep.setEnabled(kind == "live")
         ins = self.win.workspaces["Inspect"]
         if hasattr(ins, "highlight_kept_section"):
@@ -602,7 +641,7 @@ class PublishWorkspace(Workspace):
 
     def _move_sheet_row(self, by: int):
         kind, i = self._sheet_key()
-        if kind not in ("section", "picture"):
+        if kind not in ("section", "picture", "text"):
             return
         j = self.win.move_sheet_item(kind, i, by)
         self.refresh()
@@ -610,13 +649,21 @@ class PublishWorkspace(Workspace):
 
     def _remove_sheet_row(self):
         kind, i = self._sheet_key()
-        if kind in ("section", "picture"):
+        if kind in ("section", "picture", "text"):
             self.win.remove_sheet_item(kind, i)
             self.refresh()
 
     def _rename_sheet_row(self):
         from PySide6.QtWidgets import QInputDialog
         kind, i = self._sheet_key()
+        if kind == "text":
+            head = self.win.sheet_texts[i][0]
+            text, ok = QInputDialog.getText(self.win, "Heading", "The heading over it on the sheet:",
+                                            text=head)
+            if ok:
+                self.win.rename_sheet_text(i, text)
+                self.refresh()
+            return
         if kind != "picture":
             return
         cap = self.win.sheet_shots[i][0]
@@ -634,6 +681,7 @@ class PublishWorkspace(Workspace):
 
     def _clear_sheet_shots(self):
         self.win.sheet_shots = []
+        self.win.sheet_texts = []
         self.win.sheet_sections = []
         self.win.name_sections()
         self.refresh()
@@ -729,6 +777,7 @@ class PublishWorkspace(Workspace):
         n_views = len(prefs.get("views") or PS.DEFAULT_VIEWS)
         n_dv = len(prefs.get("detail_views") or PS.DEFAULT_DETAIL_VIEWS)
         shots = len(getattr(w, "sheet_shots", []))
+        n_txt = len(getattr(w, "sheet_texts", []))
         ins = w.workspaces["Inspect"]
         kept = len(opt.get("sections", []))
         live = getattr(ins, "section_prof", None)
@@ -742,9 +791,10 @@ class PublishWorkspace(Workspace):
                 f"{n_sec} section{'s' if n_sec != 1 else ''}" if n_sec else "no section",
                 "the scale" if w.project.scale_mm_per_px else "no scale yet",
                 f"{shots} added picture{'s' if shots != 1 else ''}",
+                (f"{n_txt} text{'s' if n_txt != 1 else ''}" if n_txt else ""),
                 _analyses_text(prefs.get("analyses"))]
         self.sheet_text.setText(" · ".join(b_ for b_ in bits if b_))
-        self.btn_sheet_clear.setVisible(shots > 0 or kept > 0)
+        self.btn_sheet_clear.setVisible(shots > 0 or kept > 0 or n_txt > 0)
         self._fill_sheet_list()
         self.chk_notes.blockSignals(True)
         self.chk_notes.setChecked(bool(prefs.get("notes_on", True)))
@@ -821,6 +871,8 @@ class PublishWorkspace(Workspace):
         p, sh = self.project, self.win.shared
         mesh_keys = [k for k in self.chosen() if k in MESH_BYTES]
         self.mesh_box.setVisible(bool(mesh_keys))
+        self.rti3d_box.setVisible(bool({"rti_3d", "rti_combined"} & set(self.chosen())))
+        self.rti3d_size.set_current(str(sh.get("rti3d_size", "email")))
         self._refresh_sheet()
         step = int(sh.get("export_step", 1) or 1)
         self.mesh_density.set_current(str(step) if step in (1, 2, 4, 8) else "")

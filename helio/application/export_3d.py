@@ -36,6 +36,9 @@ MESH_DEFAULTS = {
     "hf_cutoff": 0.05, "amp": 1.0, "brightness": 1.0, "hybrid_depth": False,
     "vertex_colors": True, "watertight": True, "black_sides": True, "flip_y": True,
     "sketchfab": False, "sketchfab_jpeg": False, "pbr_ao": True, "pbr_disp": True,
+    # Every map as JPEG, the normal map, AO and displacement too, and the GLB's own
+    # textures: the smallest model, for a size limit (Sketchfab's upload cap).
+    "jpeg_all": False,
     "pbr_render": True, "gamma_encode": False, "heatmap": False, "tex_res": "Full",
     "use_hd": False, "hd_warp_pct": 0.18, "detail_mix": 0.12, "center_origin": True,
     "bake_normals": False, "bake_depth_pct": 0.05, "render_engine": "", "view_mode": "Shading",
@@ -398,6 +401,18 @@ def mesh_export(D, filepath: str, file_format: str, *, ss: dict, options: dict |
             nm_rgb_separate = nm_rgb_separate.copy()
             nm_rgb_separate[..., 1] = 255 - nm_rgb_separate[..., 1]
         normal_texture_img = Image.fromarray(nm_rgb_embedded)
+        if _ex['jpeg_all']:
+            # trimesh embeds an image marked JPEG as JPEG (else PNG); its own save would
+            # use JPEG's default quality, so each is held to this one.
+            def _jpeg_marked(img, q):
+                img = img.convert("RGB")
+                img.format = "JPEG"
+                _save = img.save
+                img.save = lambda f, format=None, **kw: _save(f, format="JPEG", quality=q,
+                                                              subsampling=0 if q >= 95 else 2)
+                return img
+            albedo_texture_img = _jpeg_marked(albedo_texture_img, 92)
+            normal_texture_img = _jpeg_marked(normal_texture_img, 95)
 
         is_glb = filepath.lower().endswith('.glb') or filepath.lower().endswith('.gltf')
 
@@ -544,7 +559,8 @@ def mesh_export(D, filepath: str, file_format: str, *, ss: dict, options: dict |
             # maps, normal map always PNG because JPEG ringing corrupts
             # surface direction, and AO + displacement dropped entirely
             # for the smallest possible archive.
-            _use_jpg = _ex['sketchfab_jpeg']
+            _all_jpg = bool(_ex['jpeg_all'])
+            _use_jpg = bool(_ex['sketchfab_jpeg']) or _all_jpg
             _tex_ext = ".jpg" if _use_jpg else ".png"
             _tex_params = [int(cv2.IMWRITE_JPEG_QUALITY), 90] if _use_jpg else []
 
@@ -569,7 +585,9 @@ def mesh_export(D, filepath: str, file_format: str, *, ss: dict, options: dict |
             if gamma_encode:
                 nm_8 = _encode_for_srgb_renderer(nm_8)
             _written["normal"] = _write_tex(
-                "normal", cv2.cvtColor(nm_8, cv2.COLOR_RGB2BGR), force_png=True)
+                "normal", cv2.cvtColor(nm_8, cv2.COLOR_RGB2BGR), force_png=not _all_jpg,
+                params=[int(cv2.IMWRITE_JPEG_QUALITY), 95, int(cv2.IMWRITE_JPEG_SAMPLING_FACTOR),
+                        cv2.IMWRITE_JPEG_SAMPLING_FACTOR_444] if _all_jpg else None)
 
             if getattr(D, 'roughness_full', None) is not None:
                 rough_8 = (D.roughness_full[y1:y2, x1:x2].astype(np.float32)
@@ -609,16 +627,21 @@ def mesh_export(D, filepath: str, file_format: str, *, ss: dict, options: dict |
             # AO and displacement are excluded in JPEG mode, which is
             # what the checkbox's tooltip promises and the reason the
             # mode exists: the smallest archive Sketchfab will take.
-            if include_ao and not _use_jpg:
+            if include_ao and (_all_jpg or not _use_jpg):
                 n_f = n_crop.astype(np.float32)
                 nz  = np.clip(n_f[..., 2], 0.0, 1.0)
                 ao  = np.power(nz, 1.5)
                 ao_blur = fast_large_sigma_blur(ao, max(5.0, 0.02 * math.sqrt(n_f.shape[0]**2 + n_f.shape[1]**2)))
                 ao_contrast = np.clip(ao - ao_blur * 0.35 + 0.35, 0, 1)
                 ao_8 = (ao_contrast * 255.0).clip(0, 255).astype(np.uint8)
-                _written["ao"] = _write_tex("ao", ao_8, force_png=True)
+                _written["ao"] = _write_tex("ao", ao_8, force_png=not _all_jpg)
 
-            if include_disp and not _use_jpg:
+            if include_disp and _all_jpg:
+                # 8-bit, as JPEG: what a viewer uses, at a fraction of the 16-bit PNG
+                _written["displacement"] = _write_tex(
+                    "displacement", (raw_depth * 255.0).clip(0, 255).astype(np.uint8),
+                    params=[int(cv2.IMWRITE_JPEG_QUALITY), 95])
+            elif include_disp and not _use_jpg:
                 # 16-bit, so PNG regardless: JPEG cannot carry it.
                 _written["displacement"] = f"{base_name}_displacement.png"
                 cv2.imwrite(os.path.join(export_dir, _written["displacement"]),

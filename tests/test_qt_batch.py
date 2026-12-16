@@ -35,6 +35,7 @@ def check(name, cond, detail=""):
 
 def main():
     import numpy as np
+    from PySide6.QtCore import Qt
     from PySide6.QtWidgets import QApplication
     from helio.application import batch as B
     from helio.io.sidecars import write_lp
@@ -92,6 +93,33 @@ def main():
     check("the drawn region failing falls to uncalibrated, as the classic (not the shared file)",
           kind_r == "pca" and "drawn region" in src_r, src_r)
 
+    try:
+        B.calibration_for(os.path.join(parent, "obj_c"), imgs, detect=no_ball, shared_lp=shared,
+                          require_ball=True)
+        check("no ball, told to require one: the object is skipped, not solved uncalibrated", False)
+    except B.NoBall:
+        check("no ball, told to require one: the object is skipped, not solved uncalibrated", True)
+
+    print("\nAuto-crop")
+    from helio.application.auto_crop import object_box
+    pic = np.full((800, 1200, 3), 8, np.uint8)
+    pic[200:600, 400:900] = 170                     # the object
+    pic[60:110, 960:1010] = 230                     # the ball, beyond the object's corner
+    pic[250:550, 920:960] = 200                     # the scale, in the margin to the right
+    found = object_box(pic, 10.0)
+    x1, y1, x2, y2 = found["box"] if found else (0, 0, 0, 0)
+    check("a box round the object with a 10% margin, the scale beside it kept out",
+          found is not None and 340 <= x1 <= 365 and 140 <= y1 <= 165 and 900 < x2 < 920
+          and 635 <= y2 <= 660 and found["left_out"] >= 1, found)
+    check("nothing standing out from the surround: no box", object_box(np.full((300, 300), 40, np.uint8)) is None)
+
+    rs = B.run([os.path.join(parent, "obj_c")], ["x"], tempfile.mkdtemp(), solve=lambda *a: None,
+               export=lambda *a: [],
+               calibrate=lambda f, i, lg: (_ for _ in ()).throw(B.NoBall("no chrome ball found")))
+    check("the report lists an object skipped for want of a ball",
+          rs["skipped"] and any("SKIP  obj_c" in ln for ln in rs["lines"])
+          and any(ln.startswith("Skipped (no chrome ball could be read") for ln in rs["lines"]), rs["lines"])
+
     print("\nThe window")
     app = QApplication(sys.argv)
     import helio_qt.window as hw
@@ -107,6 +135,10 @@ def main():
           dlg.folders.count() == 3 and len(dlg.chosen_folders()) == 3
           and os.path.basename(dlg.shared_lp) == "lights.lp")
     dlg.chk_auto.setChecked(False)
+    check("Line up shifted frames is offered and on to start", dlg.chk_align.isChecked())
+    check("Sketchfab 3D models alone, in one click; the model's settings are named",
+          (dlg.sketchfab_only() or True) and dlg.chosen_exports() == ["sketchfab"]
+          and "mesh 1 : " in dlg.model_note.text())
     for k, c in dlg.export_chk.items():
         c.setChecked(k in ("heatmap", "gis_dem", "gis_hillshade", "sfs"))
     out = tempfile.mkdtemp(prefix="helio_batch_out_")
@@ -130,10 +162,67 @@ def main():
           "obj_a.lp" in res["objects"]["obj_a"]["calibration"]
           and "lights.lp" in res["objects"]["obj_b"]["calibration"])
     logtxt = open(res["log"]).read() if res and res["log"] else ""
+    check("the log says frames were lined up", "Line up shifted frames: on" in logtxt, logtxt[:600])
     check("a log of every object and its calibration", "OK    obj_c" in logtxt and "dome.lp" in logtxt,
           logtxt[-400:])
     check("the open project is untouched", p.result is None and not p.images)
     print(f"  ({time.time() - t0:.0f} s)")
+
+    print("\nFolders from anywhere, outputs anywhere")
+    elsewhere = tempfile.mkdtemp(prefix="helio_batch_elsewhere_")
+    shutil.copytree(os.path.join(parent, "obj_a"), os.path.join(elsewhere, "obj_a"))   # same name
+    shutil.copytree(os.path.join(parent, "obj_c"), os.path.join(elsewhere, "single"))
+    dlg.clear_folders()
+    n1 = dlg.add_paths([parent])
+    n2 = dlg.add_paths([os.path.join(elsewhere, "single"), os.path.join(elsewhere, "obj_a")])
+    n3 = dlg.add_paths([parent])
+    check("a folder of objects adds each; an object's own folder adds itself; none twice",
+          (n1, n2, n3) == (3, 2, 0) and dlg.folders.count() == 5, (n1, n2, n3))
+    check("the list says they come from more than one place", "from 2 places" in dlg.folders_note.text(),
+          dlg.folders_note.text())
+    names = B.unique_names(dlg.chosen_folders())
+    check("two objects of the same name from different places get different output names",
+          len(set(names.values())) == 5 and sum(v.endswith("obj_a") for v in names.values()) == 2,
+          names)
+    f_a = os.path.join(parent, "obj_a")
+    check("output: inside, beside, one folder, or arranged as the sources",
+          B.output_dir("inside", f_a, "obj_a", None) == os.path.join(f_a, "obj_a_HELIO_exports")
+          and B.output_dir("beside", f_a, "obj_a", None) == os.path.join(parent, "obj_a_HELIO_exports")
+          and B.output_dir("one", f_a, "obj_a", "/out") == "/out/obj_a"
+          and B.output_dir("mirror", f_a, "obj_a", "/out", os.path.dirname(parent))
+          == os.path.join("/out", os.path.basename(parent), "obj_a"))
+    lst = os.path.join(out, "my.heliobatch")
+    dlg.folders.item(1).setCheckState(Qt.CheckState.Unchecked)
+    dlg.save_list(lst)
+    dlg.clear_folders()
+    dlg.open_list(lst)
+    check("a saved list opens again: its folders, what was unticked, its exports",
+          dlg.folders.count() == 5 and len(dlg.chosen_folders()) == 4, dlg.status.text())
+    for i in range(dlg.folders.count()):
+        f = dlg.folders.item(i).data(Qt.ItemDataRole.UserRole)
+        dlg.folders.item(i).setCheckState(Qt.CheckState.Checked if f.startswith(elsewhere)
+                                          else Qt.CheckState.Unchecked)
+    out2 = tempfile.mkdtemp(prefix="helio_batch_out2_")
+    dlg.choose_out(out2)
+    dlg.out_mode.setCurrentIndex(dlg.out_mode.findData("mirror"))
+    dlg.chk_open.setChecked(False)
+    dlg.start()
+    w.wait_background()
+    app.processEvents()
+    r3 = dlg.result
+    check("two objects from another place, written into one folder as they are arranged",
+          r3 and r3["ok"] == 2 and all(o["out"].startswith(out2) for o in r3["objects"].values()),
+          r3 and [o["out"] for o in r3["objects"].values()])
+    rows = [dlg.folders.item(i).text() for i in range(dlg.folders.count())
+            if dlg.folders.item(i).checkState() == Qt.CheckState.Checked]
+    check("each object's row says how it went", all("✓ done" in t for t in rows), rows)
+    dlg.start()
+    w.wait_background()
+    app.processEvents()
+    r4 = dlg.result
+    check("run again: objects already exported are passed over (a stopped run carries on)",
+          r4 and all(o.get("already") for o in r4["objects"].values())
+          and any("DONE" in ln for ln in r4["lines"]), r4 and r4["lines"][-8:])
 
     calls = []
 

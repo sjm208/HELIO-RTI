@@ -23,8 +23,9 @@ from helio_qt.controls import ParamRow, Section, Segmented
 from helio_qt.widgets import button, label, pixmap_from_array
 
 
-def current_view(win):
-    """The view on screen at full resolution, as Current View exports it."""
+def current_view(win, transforms: bool = True):
+    """The view on screen at full resolution, as Current View exports it
+    (with the screen's Mirror / Invert unless *transforms* is False)."""
     from helio.application.viewing import screen_image
     ins = win.workspaces["Inspect"]
     if win.render_data is None:
@@ -35,10 +36,28 @@ def current_view(win):
         d = copy.deepcopy(d)
         d.layer = "Depth Map (Greyscale)"
     return screen_image(win.engine, win.render_data, dict(win.engine_settings.get(win.engine, {})), d,
-                        use_proxy=False)
+                        use_proxy=False, transforms=transforms)
 
 
-def view_picture(win, engine: str, layer: str | None = None):
+def extra_view(win, which: str):
+    """A picture sent to a model beside the view on screen, aligned with it:
+    'colour' (the reflectance, lit evenly) or 'raking' (the relief as clay, lit low)."""
+    D = win.render_data
+    if D is None:
+        raise RuntimeError("Process the images first.")
+    if which == "colour":
+        a = getattr(D, "albedo_proxy", None)
+        a = a if a is not None else getattr(D, "albedo_rgb_full", None)
+        if a is None:
+            raise RuntimeError("No colour picture.")
+        a = np.asarray(a)
+        if a.dtype != np.uint8:
+            a = np.clip(a * (255.0 if a.max() <= 1.0 else 1.0), 0, 255).astype(np.uint8)
+        return a if a.ndim == 3 else np.dstack([a] * 3)
+    return view_picture(win, "Albedo-Suppressed Raking (Clay Mode)")
+
+
+def view_picture(win, engine: str, layer: str | None = None, transforms: bool = True):
     """*engine* at full resolution with its own settings, on *layer* (a
     Display layer: "Combined Colour", "Shading" ...) or the one on screen."""
     import copy
@@ -49,7 +68,7 @@ def view_picture(win, engine: str, layer: str | None = None):
     if layer:
         d.layer = layer
     return screen_image(engine, win.render_data, dict(win.engine_settings.get(engine, {})), d,
-                        use_proxy=False)
+                        use_proxy=False, transforms=transforms)
 
 
 def view_signature(win) -> tuple:
@@ -1298,43 +1317,105 @@ class UnwrapDialog(ToolDialog):
     # what the strip is read from, all at the view's size
     def _pictures(self):
         from helio.application.heritage_tools import _as_rgb8, relief_picture
-        h, w = self.img.shape[:2]
         D = self.win.render_data
         pics = {"view": self.img}
         nrm = getattr(D, "normals_full", None)
         if nrm is not None:
-            nrm = np.asarray(nrm, np.float32)
-            if nrm.shape[:2] != (h, w):
-                nrm = cv2.resize(nrm, (w, h), interpolation=cv2.INTER_LINEAR)
+            nrm = self._framed(np.asarray(nrm, np.float32), normals=True)
             pics["normals"] = nrm
             pics["relief"] = relief_picture(nrm)
         alb = getattr(D, "albedo_rgb_full", None)
         if alb is not None:
-            alb = _as_rgb8(alb)
-            pics["colour"] = alb if alb.shape[:2] == (h, w) else cv2.resize(alb, (w, h))
+            pics["colour"] = self._framed(_as_rgb8(alb))
         return pics
+
+    # the part read, as the screen shows it: Inspect's selection, turned and
+    # mirrored the way the screen is, so the outline is drawn on what is seen
+    def _frame_signature(self):
+        d = self.win.display
+        return (self.win.selection, float(getattr(self.win, "canvas_rotation", 0) or 0.0),
+                bool(d.flip_h), bool(d.flip_v), bool(d.rot180))
+
+    def _set_frame(self, hw):
+        from helio.application.viewing import ScreenTurn
+        h, w = hw
+        self._full_hw, self._crop = (h, w), None
+        sel = self.win.selection
+        r = self.project.result
+        full_w = getattr(r, "w", 0) or getattr(self.win.render_data, "w", 0)
+        if sel and full_w:
+            k = w / float(full_w)
+            x1, y1, x2, y2 = (int(round(v * k)) for v in sel)
+            x1, y1, x2, y2 = max(0, x1), max(0, y1), min(w, x2), min(h, y2)
+            if x2 - x1 > 16 and y2 - y1 > 16:
+                self._crop = (x1, y1, x2, y2)
+        self._turn = ScreenTurn(self.win.display, float(getattr(self.win, "canvas_rotation", 0) or 0.0))
+        self._frame_sig = self._frame_signature()
+
+    def _framed(self, a, normals: bool = False):
+        """*a* (any picture of the whole solve) cut to the selection and turned as the screen is."""
+        if a is None:
+            return None
+        a = np.asarray(a)
+        h, w = self._full_hw
+        if a.shape[:2] != (h, w):
+            a = cv2.resize(a, (w, h), interpolation=cv2.INTER_LINEAR)
+        if self._crop:
+            x1, y1, x2, y2 = self._crop
+            a = a[y1:y2, x1:x2]
+        t = self._turn
+        if t.any:
+            a = t.image(a, fill=(0.0, 0.0, 1.0) if normals else 0)
+            if normals:
+                a = t.vectors(a)
+        return np.ascontiguousarray(a)
+
+    def frame_record(self) -> dict:
+        """Where the strip's outline lies: the selection (solve pixels) and the screen's turn."""
+        t = self._turn
+        return {"selection_px": list(self.win.selection) if self._crop else None,
+                "turned_deg": t.turn, "mirrored": t.fh, "flipped": t.fv}
+
+    def _frame_words(self) -> str:
+        bits = []
+        if self._crop:
+            bits.append("the selection")
+        if self._turn.turn:
+            bits.append(f"turned {self._turn.turn:g}° as on screen")
+        if self._turn.fh or self._turn.fv:
+            bits.append("mirrored as on screen")
+        return ("Reading " + ", ".join(bits) + ". ") if bits else ""
 
     def showEvent(self, e):
         super().showEvent(e)
-        if self.img is not None:
+        if self.img is not None and self._frame_signature() == getattr(self, "_frame_sig", None):
             self._refresh_view()                 # the view may have changed since
             return
+        if self.img is not None:                 # another selection or turn: start again on it
+            self.outline, self.result, self.objects, self._page = None, None, [], False
+            self.btn_save.setEnabled(False)
+            self.which.setVisible(False)
+            self.btn_page.setVisible(False)
         try:
-            self.img = current_view(self.win)
+            raw = current_view(self.win, transforms=False)
         except RuntimeError as err:
             self.status.setText(str(err))
             return
+        self._set_frame(raw.shape[:2])
+        self.img = self._framed(raw)
         self._view_sig = view_signature(self.win)
         self.pics = self._pictures()
         if "relief" not in self.pics:
             self.source.setCurrentText("Colour" if "colour" in self.pics else "View on screen")
         self.other_view.setCurrentText(self.win.engine)
         self._source_changed()
-        sel = self.win.selection
-        if not (sel and sel[2] > 16 and sel[3] > 16) and self.find_objects(quiet=True) > 1:
+        if self._crop is None and self.find_objects(quiet=True) > 1:
             return                               # several on the page: the person picks one
         if self.outline is None:
             self.find()
+        words = self._frame_words()
+        if words:
+            self.status.setText(words + self.status.text())
 
     def _refresh_view(self) -> bool:
         """Draw the view on screen again if it changed (another view, Colour
@@ -1345,7 +1426,7 @@ class UnwrapDialog(ToolDialog):
         if sig == getattr(self, "_view_sig", None):
             return False
         try:
-            pic = current_view(self.win)
+            pic = self._framed(current_view(self.win, transforms=False))
         except RuntimeError:
             return False
         self._view_sig = sig
@@ -1369,21 +1450,20 @@ class UnwrapDialog(ToolDialog):
             self._ring()
             return
         self.status.setText(f"Drawing {eng}…")
-        h, w = self.img.shape[:2]
 
         def done(pic, err):
             if err:
                 self.status.setText(err.split(": ", 1)[-1])
                 return
-            if pic.shape[:2] != (h, w):
-                pic = cv2.resize(pic, (w, h), interpolation=cv2.INTER_AREA)
+            pic = self._framed(pic)
             self.pics["other"], self.pics["other_key"] = pic, key
             self.status.setText(f"Reading from {eng}, {self.other_layer.currentText()}.")
             if self.result is not None:
                 self.result = None
                 self.btn_save.setEnabled(False)
             self._ring()
-        self.win.run_background(lambda: view_picture(self.win, eng, layer), done, tool=True)
+        self.win.run_background(lambda: view_picture(self.win, eng, layer, transforms=False), done,
+                                tool=True)
 
     # several objects on one page
     def find_objects(self, quiet: bool = False) -> int:
@@ -1635,16 +1715,9 @@ class UnwrapDialog(ToolDialog):
         self._ring()
 
     def _find_in(self):
-        """The picture Find looks in: the relief when there is one, within the selection."""
+        """The picture Find looks in: the relief when there is one (already the
+        selection alone, when Inspect has one)."""
         pic = self.pics.get("relief", self.img) if self.pics else self.img
-        sel = self.win.selection
-        h, w = self.img.shape[:2]
-        D = self.win.render_data
-        if sel and D is not None and getattr(D, "w", 0):
-            k = w / float(D.w)
-            x, y, sw, sh = (int(round(v * k)) for v in sel)
-            if sw > 16 and sh > 16:
-                return pic[y:y + sh, x:x + sw], x, y
         return pic, 0, 0
 
     def find(self):
@@ -1767,9 +1840,10 @@ class UnwrapDialog(ToolDialog):
                     span=self._more["span"].value(), clockwise=self.direction.currentText() == "Clockwise",
                     whole=self.whole.isChecked(), mirror=self.mirror.isChecked(),
                     light=self.light.value(), elev=self.height_.value(), scale=self.scale.isChecked(),
-                    mm=self.project.scale_mm_per_px or 0.0)
+                    mm=self.project.scale_mm_per_px or 0.0, frame=self.frame_record())
 
-    def work(self, pics, o, width, src, start, span, clockwise, whole, mirror, light, elev, scale, mm):
+    def work(self, pics, o, width, src, start, span, clockwise, whole, mirror, light, elev, scale, mm,
+             frame=None):
         from helio.application import heritage_tools as T
         pic = pics["normals"] if src == "raking" else pics.get(src, pics["view"])
         if mirror:
@@ -1795,6 +1869,9 @@ class UnwrapDialog(ToolDialog):
                                strip_px=[int(strip.shape[1]), int(strip.shape[0])])
         if src == "raking":
             rec.update(light_deg=light, light_height_deg=elev)
+        if frame and (frame.get("selection_px") or frame.get("turned_deg") or frame.get("mirrored")
+                      or frame.get("flipped")):
+            rec["outline_drawn_on"] = frame        # cx, cy above are in this part, turned so
         return dict(strip=strip, band=band, record=rec)
 
     def sheet_picture(self):
@@ -2012,7 +2089,18 @@ class LineDrawingDialog(ToolDialog):
 
 # ── AI ───────────────────────────────────────────────────────────────────
 
-AI_TASKS = (("identify", "Identify"), ("report", "Condition report"), ("caption", "Figure caption"))
+AI_TASKS = (("identify", "Identify"), ("report", "Condition report"), ("caption", "Figure caption"),
+            ("alt", "Alt text"), ("ask", "Ask a question"))
+
+
+AI_TASK_TIPS = {
+    "identify": "What the object may be, its materials, date and origin; Comprehensive also "
+                "boxes and numbers what it finds on the view.",
+    "report": "A draft condition report in conservation terms, to check against the object.",
+    "caption": "A figure caption for the view, for a paper or a catalogue.",
+    "alt": "Alternative text for the picture on a web page, for people using a screen reader.",
+    "ask": "Your own question about what the pictures show, answered with how sure it is.",
+}
 
 
 class AIDialog(QDialog):
@@ -2039,15 +2127,22 @@ class AIDialog(QDialog):
         f.setContentsMargins(0, 0, 0, 0)
         f.setSpacing(8)
         f.addWidget(label("Ask AI", "title"))
-        self.task = Segmented(list(AI_TASKS), columns=0)
+        self.task = Segmented(list(AI_TASKS), AI_TASK_TIPS, columns=3)
         self.task.set_current(task)
         self.task.chosen.connect(self._task_changed)
         f.addWidget(self.task)
+        self.question = QPlainTextEdit()
+        self.question.setPlaceholderText("Your question about what the pictures show, e.g. "
+                                         "“Is the tooling on the lower border the same stamp as "
+                                         "the upper?”")
+        self.question.setAccessibleName("Your question")
+        self.question.setFixedHeight(70)
+        f.addWidget(self.question)
         f.addWidget(label("Provider", ""))
         self.vendor = QComboBox()
         self.vendor.addItems(list(ai.VENDORS))
         self.vendor.setAccessibleName("Provider")
-        self.vendor.setCurrentText(str(win.prefs.value("ai_vendor", ai.DEFAULT_VENDOR)))
+        self.vendor.setCurrentText(ai.vendor_named(str(win.prefs.value("ai_vendor", ai.DEFAULT_VENDOR))))
         f.addWidget(self.vendor)
         self.hint = label("", "caption", wrap=True)
         f.addWidget(self.hint)
@@ -2062,13 +2157,24 @@ class AIDialog(QDialog):
         self.model.setEditable(True)
         self.model.setAccessibleName("Model")
         mrow.addWidget(self.model, 1)
-        self.btn_find = button("Find", "quiet", "List the models loaded on this computer.")
+        self.btn_find = button("Find", "quiet", "List the models this provider offers (with your "
+                                                "key), or the models loaded on this computer.")
         self.btn_find.clicked.connect(self.find_models)
         mrow.addWidget(self.btn_find)
         f.addLayout(mrow)
         self.send_img = QCheckBox("Send the image")
         self.send_img.setChecked(True)
         f.addWidget(self.send_img)
+        self.send_more = QCheckBox("Also send the colour and a raking-light view")
+        self.send_more.setToolTip("Three aligned pictures instead of one: the view on screen, the "
+                                  "object's colour, and its relief lit from a low angle. Current "
+                                  "vision models compare them, which helps most with inscriptions, "
+                                  "tooling and damage. Costs a little more with a paid provider.")
+        self.send_more.setChecked(bool(win.prefs.value("ai_send_more", True, type=bool)))
+        self.send_more.toggled.connect(lambda on: win.prefs.setValue("ai_send_more", bool(on)))
+        self.send_img.toggled.connect(lambda on: self.send_more.setEnabled(
+            on and self.send_img.isEnabled()))
+        f.addWidget(self.send_more)
         self.detail_lbl = label("Detail", "")
         f.addWidget(self.detail_lbl)
         self.detail = Segmented([(d, d) for d in ai.DEPTHS])
@@ -2101,6 +2207,13 @@ class AIDialog(QDialog):
         for b in (self.btn_ask, self.btn_copy, self.btn_save):
             row.addWidget(b)
         f.addLayout(row)
+        self.btn_pub = button("Add to publication", "outline",
+                              "Put this answer on the publication sheet as text under its own "
+                              "heading, marked as machine-generated; with numbered findings, "
+                              "their picture too. Edit the answer above first if you wish.")
+        self.btn_pub.setEnabled(False)
+        self.btn_pub.clicked.connect(self.add_to_publication)
+        f.addWidget(self.btn_pub)
         outer.addWidget(left)
         right = QVBoxLayout()
         self.preview = Preview("The view sent appears here.")
@@ -2123,29 +2236,45 @@ class AIDialog(QDialog):
         self.hint.setText(spec.get("hint", ""))
         self.key.setVisible(not spec.get("local", False))
         self.key.setText(self.win.ai_keys.get(v) or ai.env_key(v))
-        self.btn_find.setVisible(bool(spec.get("local")))
+        self.btn_find.setVisible(True)
         self.model.clear()
-        if spec.get("model"):
-            self.model.addItem(spec["model"])
+        kept = str(self.win.prefs.value(f"ai_model/{v}", "") or "")
+        for m in dict.fromkeys(x for x in (kept, spec.get("model", "")) if x):
+            self.model.addItem(m)
         self.send_img.setEnabled(bool(spec.get("vision")))
         self.send_img.setChecked(bool(spec.get("vision")))
+        self.send_more.setEnabled(bool(spec.get("vision")))
 
     def _task_changed(self, t: str):
-        on = t != "caption"
+        on = t in ("identify", "report")
         self.detail_lbl.setVisible(on)
         self.detail.setVisible(on)
+        self.question.setVisible(t == "ask")
 
     def find_models(self):
         from helio.application import ai
         v = self.vendor.currentText()
+        local = bool(ai.VENDORS.get(v, {}).get("local"))
+        key = self.key.text().strip()
+        if not local and not key:
+            self.status.setText("Enter your API key first: the list comes from the provider.")
+            return
         self.status.setText("Looking…")
 
         def done(models, err):
+            keep = self.model.currentText().strip()
             self.model.clear()
             self.model.addItems(models or [])
-            self.status.setText(f"{len(models)} models loaded." if models else
-                                f"{v.split(' (')[0]} is not answering, or has no model loaded.")
-        self.win.run_background(lambda: ai.list_local_models(v, opener=self.opener), done)
+            if keep and keep in (models or []):
+                self.model.setCurrentText(keep)
+            if models:
+                self.status.setText(f"{len(models)} models {'loaded' if local else 'offered'}.")
+            else:
+                self.status.setText(f"{v.split(' (')[0]} is not answering, or has no model loaded."
+                                    if local else f"{v.split(' (')[0]} did not list its models: "
+                                    "check the key, or type a model's name.")
+        opener = self.opener
+        self.win.run_background(lambda: ai.list_models(v, key, opener=opener), done)
 
     def ask(self):
         from helio.application import ai
@@ -2170,8 +2299,17 @@ class AIDialog(QDialog):
         stats = ai.surface_stats(height_px(D), p.z_mm_per_unit)
         name = object_name(p)
         s = p.settings
+        view = self.win.view or self.win.engine
+        if task == "ask" and not self.question.toPlainText().strip():
+            self.status.setText("Type your question first.")
+            return
         if task == "caption":
-            prompt, tok = ai.caption_prompt(obj_id=name, engine=self.win.view or self.win.engine)
+            prompt, tok = ai.caption_prompt(obj_id=name, engine=view)
+        elif task == "alt":
+            prompt, tok = ai.alt_text_prompt(obj_id=name, engine=view)
+        elif task == "ask":
+            prompt, tok = ai.question_prompt(self.question.toPlainText(), obj_id=name, engine=view,
+                                             stats=stats, n_images=len(p.images))
         elif task == "report":
             spec = getattr(D, "spec_var", None)
             prompt, tok = ai.report_prompt(depth, obj_id=name, engine=self.win.view or self.win.engine,
@@ -2182,14 +2320,37 @@ class AIDialog(QDialog):
             prompt, tok = ai.recognition_prompt(depth, obj_id=name, engine=self.win.view or self.win.engine,
                                                 stats=stats, n_images=len(p.images),
                                                 solver=s.resolved_normal_engine())
-        b64 = ai.image_b64(img) if self.send_img.isChecked() else None
+        send = self.send_img.isChecked() and self.send_img.isEnabled()
+        # Comprehensive identification draws the model's boxes on the view itself: with
+        # one picture sent, its boxes cannot belong to another.
+        boxes = task == "identify" and depth == "Comprehensive"
+        more = ([k for k, _w in ai.EXTRA_VIEWS]
+                if send and self.send_more.isChecked() and not boxes else [])
+        win = self.win
         model = self.model.currentText().strip() or None
+        if model:
+            win.prefs.setValue(f"ai_model/{v}", model)
         self.btn_ask.setEnabled(False)
         self.status.setText(f"Asking {v.split(' (')[0]}…")
-        self.last = dict(task=task, depth=depth, vendor=v, model=model or ai.VENDORS[v]["model"])
+        self.last = dict(task=task, depth=depth, vendor=v, model=model or ai.VENDORS[v]["model"],
+                         question=self.question.toPlainText().strip() if task == "ask" else "",
+                         pictures=1 + len(more) if send else 0)
         opener = self.opener
-        self.win.run_background(lambda: ai.call(v, key, prompt, b64, tok, model=model, opener=opener),
-                                self._answered)
+        if more:
+            prompt = ai.pictures_note(view, more) + prompt
+
+        def run():
+            if not send:
+                return ai.call(v, key, prompt, None, tok, model=model, opener=opener)
+            pics = [ai.image_b64(img)]
+            for k in more:
+                try:
+                    pics.append(ai.image_b64(extra_view(win, k)))
+                except Exception:                    # noqa: BLE001 - one picture is still an answer
+                    pass
+            return ai.call(v, key, prompt, pics if len(pics) > 1 else pics[0], tok, model=model,
+                           opener=opener)
+        self.win.run_background(run, self._answered)
 
     def _answered(self, text, err):
         from helio.application import ai
@@ -2209,10 +2370,43 @@ class AIDialog(QDialog):
         self.status.setText(f"Answered by {self.last['vendor']} ({self.last['model']}).")
         self.btn_copy.setEnabled(True)
         self.btn_save.setEnabled(True)
+        self.btn_pub.setEnabled(True)
+        self.text.setReadOnly(False)             # corrected before it goes on the sheet
+
+    def edited_answer(self) -> str:
+        """The answer as it stands in the box: the user may have corrected it."""
+        return self.text.toPlainText().strip() or getattr(self, "answer", "")
 
     def full_text(self) -> str:
         from helio.application import ai
-        return f"{self.answer}\n\n— {ai.CAVEAT}\n  ({self.last['vendor']}, {self.last['model']})\n"
+        return (f"{self.edited_answer()}\n\n— {ai.CAVEAT}\n  ({self.last['vendor']}, "
+                f"{self.last['model']})\n")
+
+    SHEET_HEADINGS = {"identify": "What it may be", "report": "Condition notes",
+                      "caption": "Caption", "alt": "Alternative text", "ask": "Question and answer"}
+
+    def add_to_publication(self) -> bool:
+        """The answer on the publication sheet (MainWindow.add_sheet_text), with where it came
+        from; Comprehensive identification's numbered boxes as a picture beside it."""
+        import datetime
+        from helio.application import ai
+        last = getattr(self, "last", None)
+        if not last or not self.edited_answer():
+            return False
+        view = self.win.view or self.win.engine or "current"
+        note = (f"Machine-generated by {last['vendor'].split(' (')[0]} ({last['model']}) from the "
+                f"{view} view, {datetime.date.today():%d %B %Y}. {ai.CAVEAT}")
+        body = self.edited_answer()
+        if last["task"] == "ask" and last.get("question"):
+            body = f"Q: {last['question']}\n\n{body}"
+        ok = self.win.add_sheet_text(self.SHEET_HEADINGS.get(last["task"], "Notes"), body, note)
+        if ok and self.data is not None and self.image is not None:
+            from helio.application.ai import draw_detections
+            self.win.add_sheet_tool("Findings, numbered as in the text (AI)",
+                                    np.ascontiguousarray(draw_detections(self.image, self.data)))
+        if ok:
+            self.status.setText("Added to the publication sheet.")
+        return ok
 
     def copy(self):
         from PySide6.QtWidgets import QApplication

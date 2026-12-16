@@ -363,6 +363,7 @@ def _mesh_runner(fmt: str, ext: str, suffix: str = "", **options):
         sh = src.shared
         model = dict(tex_size=str(sh.get("tex_size", X.EXPORT_DEFAULTS["tex_size"])),
                      sketchfab_jpeg=bool(sh.get("tex_jpeg", 0)),
+                     jpeg_all=bool(sh.get("tex_jpeg_all", 0)),
                      watertight=bool(sh.get("mesh_watertight", 1)),
                      vertex_colors=bool(sh.get("mesh_vertex_colours", 1)))
         res = mesh_export(D, path, fmt, ss=src.shared,
@@ -532,9 +533,16 @@ def _rti_combined(src, out_dir):
     extra, _flat = baked_frames(_proxy_drawer(src, D), COMBINED_BAKE, 3.0)
     s = _shown(src)
     path = os.path.join(out_dir, f"{file_stem(src.name)}_rti_combined.html")
+    from helio.application.export_web import rti_3d_size
+    _w, rti_mb, side, _t, _tiers = rti_3d_size(src.shared)
     combined_rti_viewer(path, s.normals, s.albedo, s.roughness, s.spec_var, s.h, s.w, s.box,
-                        src.name, [(k, s.layer(a)) for k, a in extra], budget_mb=25.0)
+                        src.name, [(k, s.layer(a)) for k, a in extra],
+                        budget_mb=25.0 if rti_mb == EW_RTI_MB else (None if rti_mb is None else rti_mb),
+                        max_side=side)
     return [path]
+
+
+EW_RTI_MB = 15.0                 # export_web.RTI_3D_RTI_MB: the e-mail size keeps its 25 MB here
 
 
 def _rti_3d(src, out_dir):
@@ -551,17 +559,19 @@ def _rti_3d(src, out_dir):
         extra, _flat = EW.baked_frames(_proxy_drawer(src, D), EW.COMBINED_BAKE, 3.0)
         s = _shown(src)
         rti = os.path.join(work, "rti.html")
+        _words, rti_mb, side, total_mb, tiers = EW.rti_3d_size(src.shared)
         EW.combined_rti_viewer(rti, s.normals, s.albedo, s.roughness, s.spec_var, s.h, s.w,
                                s.box, src.name, [(k, s.layer(a)) for k, a in extra],
-                               budget_mb=EW.RTI_3D_RTI_MB)
+                               budget_mb=rti_mb, max_side=side)
         with open(rti, encoding="utf-8") as f:
             rti_page = f.read()
-        room = EW.RTI_3D_MB - len(rti_page.encode("utf-8")) / 1e6
+        room = (float("inf") if total_mb is None else
+                total_mb - len(rti_page.encode("utf-8")) / 1e6)
         base = X.build_export_settings(src.shared, X.MeshOptions(), s.w, s.h, obj_id=src.name,
                                        crop_box=s.box)
         x1, y1, x2, y2 = base.get("crop", s.box)
         os.makedirs(os.path.join(work, "model"), exist_ok=True)
-        for verts, tex, quality in EW.RTI_3D_TIERS:      # the finest model that fits
+        for verts, tex, quality in tiers:                # the finest model that fits
             settings = dict(base, tex_res=tex, normal_tex_res=tex, tex_jpeg=quality,
                             viewer_look=EW.RTI_3D_LOOK, viewer_tilt=EW.RTI_3D_TILT)
             settings["step"] = max(int(base.get("step", 1)), EW.rti_3d_step(x2 - x1, y2 - y1, verts))
@@ -573,9 +583,12 @@ def _rti_3d(src, out_dir):
                 break
         path = os.path.join(out_dir, f"{stem}_relight_and_3d.html")
         EW.rti_3d_viewer(path, rti_page, model_page, src.name)
+        readme = os.path.join(out_dir, f"{stem}_relight_and_3d - READ ME.txt")
+        with open(readme, "w", encoding="utf-8") as f:
+            f.write(EW.rti_3d_readme(src.name, os.path.basename(path)))
     finally:
         shutil.rmtree(work, ignore_errors=True)
-    return [path]
+    return [path, readme]
 
 
 def _relight(src, out_dir):
@@ -1357,13 +1370,15 @@ def _pub_sheet(src, out_dir):
         subtitle=str(opt.get("subtitle") or "").strip() or fx.get("subtitle", "")
         or " · ".join(x for x in (meta.get("collection", ""), meta.get("institution", "")) if x),
         object_rows=obj, capture_rows=capture,
-        score=None if opt.get("hide_score") else opt.get("score"), lights=lights,
+        score=(None if opt.get("hide_score") or not opt.get("quality")
+               else PS.quality_badge(opt["quality"]["med"], opt["quality"]["p95"])), lights=lights,
         mm_per_px=mm, section=fx.get("section_prof"), sections=_sheet_sections(fx, opt),
         shots_heading=opt.get("shots_heading") or "In 3D",
         measures=list(opt.get("measures") or []),
         notes=list(opt.get("notes") or []) if opt.get("notes_on", True) else [],
         details=list(opt.get("details") or []), detail_views=dviews,
         shots=list(opt.get("shots") or []), tools=tools, compass=compass,
+        texts=list(opt.get("texts") or []),
         normals=np.asarray(D.normals_proxy) if compass else None,
         paper=opt.get("paper") if opt.get("paper") in ("A4", "Letter") else "A3",
         png=bool(opt.get("png")), quality="screen" if opt.get("quality") == "screen" else "print",

@@ -24,6 +24,10 @@ import numpy as np
 LIGHT_EXTS = (".lp", ".dome")
 
 
+class NoBall(Exception):
+    """The chrome ball was not found and the run was asked to skip such objects."""
+
+
 def _captures(folder: str) -> list[str]:
     from helio.io.capture import captures_in
     return captures_in([folder])
@@ -76,9 +80,95 @@ def read_lights(path: str, images=None, log: list | None = None):
     return L
 
 
+def object_folders(path: str) -> list[tuple[str, int]]:
+    """The object folders in *path*: *path* itself when it holds 3 or more captures (one
+    object chosen directly), else its subfolders that do (a parent of several)."""
+    n = len(_captures(path))
+    if n >= 3:
+        return [(path, n)]
+    return scan(path)[0]
+
+
+def unique_names(folders: list[str]) -> dict[str, str]:
+    """A name for each folder's outputs: its own name, with its parent's put in front
+    where two folders from different places share one (two "Front cover" folders)."""
+    base = {f: os.path.basename(os.path.normpath(f)) for f in folders}
+    out = {}
+    for f in folders:
+        b = base[f]
+        if sum(1 for g in folders if base[g] == b) > 1:
+            parent = os.path.basename(os.path.dirname(os.path.normpath(f)))
+            b = f"{parent} - {b}" if parent else b
+        k, i = b, 2
+        while k in out.values():
+            k, i = f"{b} ({i})", i + 1
+        out[f] = k
+    return out
+
+
+# Where each object's exports go (Batch › Output).
+OUTPUT_MODES = (
+    ("inside", "Inside each object's folder", "A folder named object_HELIO_exports inside each "
+               "object's own folder, with its photographs."),
+    ("beside", "Next to each object's folder", "A folder named object_HELIO_exports beside each "
+               "object's own folder, wherever that is."),
+    ("one", "In one folder, a subfolder per object", "Everything in the folder you choose: one "
+            "subfolder for each object."),
+    ("mirror", "In one folder, arranged as the sources are", "The folder you choose holds the "
+               "objects' folders arranged as they are on disk (below the folder they all share), "
+               "so objects from several drives or projects stay apart."),
+)
+
+
+def output_dir(mode: str, folder: str, name: str, root: str | None, common: str | None = None) -> str:
+    """The folder one object's exports go into, for the OUTPUT_MODES *mode*."""
+    if mode == "inside":
+        return os.path.join(folder, f"{name}_HELIO_exports")
+    if mode in ("one", "mirror") and root:
+        if mode == "mirror" and common:
+            rel = os.path.relpath(os.path.normpath(folder), common)
+            if not rel.startswith(".."):
+                return os.path.join(root, rel if rel != "." else name)
+        return os.path.join(root, name)
+    return os.path.join(os.path.dirname(os.path.normpath(folder)), f"{name}_HELIO_exports")
+
+
+def common_parent(folders: list[str]) -> str | None:
+    try:
+        c = os.path.commonpath([os.path.dirname(os.path.normpath(f)) for f in folders])
+    except ValueError:                       # different drives (Windows)
+        return None
+    return c if c not in ("", os.sep) else None
+
+
+DONE_MARK = "helio_batch_done.json"
+
+
+def already_done(out_dir: str, keys: list[str]) -> bool:
+    """True when a finished run left *out_dir* with every one of *keys* (to resume a stopped run)."""
+    import json
+    try:
+        with open(os.path.join(out_dir, DONE_MARK), encoding="utf-8") as fh:
+            done = json.load(fh)
+    except (OSError, ValueError):
+        return False
+    return set(keys) <= set(done.get("exports", ()))
+
+
+def mark_done(out_dir: str, keys: list[str], source: str, files: list[str]) -> None:
+    import json
+    try:
+        with open(os.path.join(out_dir, DONE_MARK), "w", encoding="utf-8") as fh:
+            json.dump({"exports": list(keys), "calibration": source, "files": len(files),
+                       "when": time.strftime("%Y-%m-%d %H:%M")}, fh, indent=1)
+    except OSError:
+        pass
+
+
 def calibration_for(folder: str, images: list[str], *, roi=None, auto_sphere: bool = True,
                     sphere_L=None, vdc_L=None, shared_lp: str | None = None,
-                    detect: Callable | None = None, log: list | None = None):
+                    detect: Callable | None = None, log: list | None = None,
+                    require_ball: bool = False):
     """(lights or None, how they were found, kind) for one object folder.
 
     The classic chain: a light file in the folder; the chrome ball in the
@@ -124,6 +214,10 @@ def calibration_for(folder: str, images: list[str], *, roi=None, auto_sphere: bo
         L = detect(images)
         if L is not None and len(L) >= 3:
             return np.asarray(L, np.float32), f"chrome ball found ({len(L)} lights)", "sphere"
+        if require_ball:
+            raise NoBall("no chrome ball could be read: none found, or its highlight is "
+                         "missing or out of place in some photographs (frames that moved, "
+                         "or extra shots in the folder)")
         return fallback_chain("no ball found: ")
     return fallback_chain()
 
@@ -140,6 +234,11 @@ BATCH_EXPORTS = (
     ("3D and web", (
         ("glb", "GLB mesh", True, "Textured 3D model", "glb_mesh"),
         ("hf_viewer", "Fine-detail web viewer", True, "Self-contained Three.js page", "hf_viewer"),
+        ("rti_3d", "Relight and 3D viewer (one file)", False, "One HTML file: relight the object "
+         "and turn it in 3D, offline in any browser, at the size chosen below", "rti_3d"),
+        ("sketchfab", "Sketchfab PBR package", False, "GLB with base colour, normal, roughness, "
+         "specular, occlusion and displacement maps, zipped for upload, made with the 3D model "
+         "settings in Publish", "sketchfab"),
         ("pbr_suite", "PBR suite", False, "Albedo, normal, roughness, displacement", "pbr"),
         ("spec_diff", "Specular / diffuse separation", False, "Separated material maps", "sds"),
         ("combined", "Combined renders", False, "Five complementary archival renders", "normal_map"),
@@ -154,6 +253,32 @@ BATCH_EXPORTS = (
         ("archive_zip", "Heritage archive ZIP", False, "Self-contained scholarly package", "heritage"),
         ("pub_sheet", "Publication sheet", False, "Multi-panel archival figure", "sheet"))),
 )
+
+
+# Texture files for the batch's 3D models: (key, words, shared settings).
+TEXTURE_FILES = (
+    ("publish", "As set in Publish › 3D model", None),
+    ("png", "PNG, lossless", {"tex_jpeg": 0, "tex_jpeg_all": 0}),
+    ("jpeg", "JPEG colour maps (the normal map PNG)", {"tex_jpeg": 1, "tex_jpeg_all": 0}),
+    ("jpeg_all", "JPEG, every map (smallest)", {"tex_jpeg": 1, "tex_jpeg_all": 1}),
+)
+
+_TEX_DOWN = {"full": "8192", "8192": "4096", "4096": "2048", "2048": "1024"}
+
+
+def smaller_model(shared: dict) -> tuple[dict, str] | None:
+    """The next step down in size for a 3D model, the one that costs least detail
+    first: every map as JPEG, then the textures halved (to 1K at least), then the
+    mesh coarser (to 1 : 32).  (changes, words) or None when nothing is left."""
+    if not shared.get("tex_jpeg_all"):
+        return {"tex_jpeg": 1, "tex_jpeg_all": 1}, "every map as JPEG"
+    t = str(shared.get("tex_size", "4096"))
+    if t in _TEX_DOWN:
+        return {"tex_size": _TEX_DOWN[t]}, f"textures {_TEX_DOWN[t][:-3] if _TEX_DOWN[t] != '1024' else '1'}K"
+    step = int(float(shared.get("export_step", 4) or 4))
+    if step < 32:
+        return {"export_step": min(32, step * 2)}, f"mesh 1 : {min(32, step * 2)}"
+    return None
 
 
 def batch_keys() -> dict[str, str]:
@@ -192,21 +317,45 @@ def multi_hillshade(depth, out_dir: str, name: str) -> list[str]:
 
 def run(folders: list[str], keys: list[str], out_root: str | None, *,
         solve: Callable, export: Callable, calibrate: Callable,
-        progress: Callable | None = None, check: Callable | None = None) -> dict:
+        progress: Callable | None = None, check: Callable | None = None,
+        after_solve: Callable | None = None, settings_lines: list | None = None,
+        out_for: Callable | None = None, names: dict | None = None, log_dir: str | None = None,
+        skip_done: bool = False, status: Callable | None = None) -> dict:
     """Process each folder: *calibrate(folder, images, log)* → (lights,
     source, kind); *solve(folder, images, lights, kind)* → result;
-    *export(key, result, out_dir, name)* → files.  Each object's exports go
+    *export(key, result, out_dir, name)* → files; *after_solve(result, log)* →
+    result (the auto-crop), when given.  An object whose ball is not found,
+    when the calibration was told to require one (NoBall), is skipped and
+    listed in the log.  Each object's exports go
     to out_root/name, or name_HELIO_exports inside its own folder.  A
-    failure is logged and the run moves on.  Writes and returns the log."""
+    failure is logged and the run moves on.  Writes and returns the log.
+
+    *out_for(folder, name)* → that object's output folder (else out_root/name, or
+    name_HELIO_exports beside it); *names* {folder: name} for the outputs (unique_names);
+    *skip_done* passes over an object a finished run already exported (to resume);
+    *status(i, state, note)* says what happened to each: working, done, skipped,
+    failed or already."""
     progress = progress or (lambda *a: None)
+    status = status or (lambda *a: None)
+    names = names or {}
     check = check or (lambda: None)
     lines = [f"Helio Batch — {time.strftime('%Y-%m-%d %H:%M')}", f"Folders: {len(folders)}",
-             f"Exports: {', '.join(keys)}", ""]
-    ok, errors, per = 0, [], {}
+             f"Exports: {', '.join(keys)}"] + list(settings_lines or []) + [""]
+    ok, errors, per, skipped = 0, [], {}, []
     for i, folder in enumerate(folders):
         check()
-        name = os.path.basename(os.path.normpath(folder))
+        name = names.get(folder) or os.path.basename(os.path.normpath(folder))
+        out = (out_for(folder, name) if out_for else
+               os.path.join(out_root, name) if out_root else
+               os.path.join(folder, f"{name}_HELIO_exports"))
+        if skip_done and already_done(out, keys):
+            lines.append(f"  DONE  {name}  — already exported in {out}; not redone")
+            per[name] = {"out": out, "files": [], "failed": [], "calibration": "earlier run",
+                         "already": True}
+            status(i, "already", out)
+            continue
         progress(i, len(folders), name)
+        status(i, "working", "")
         try:
             imgs = _captures(folder)
             if len(imgs) < 3:
@@ -214,7 +363,14 @@ def run(folders: list[str], keys: list[str], out_root: str | None, *,
                 lines.append(f"  SKIP  {name}  — fewer than 3 images")
                 continue
             sub = []
-            L, source, kind = calibrate(folder, imgs, sub)
+            try:
+                L, source, kind = calibrate(folder, imgs, sub)
+            except NoBall as e:
+                lines += sub
+                skipped.append(f"{name}: {e}")
+                lines.append(f"  SKIP  {name}  — {e}; not processed")
+                status(i, "skipped", str(e))
+                continue
             lines += sub
             if L is not None and len(L) == len(imgs):
                 keep = [j for j in range(len(L)) if np.isfinite(L[j]).all()]
@@ -222,7 +378,10 @@ def run(folders: list[str], keys: list[str], out_root: str | None, *,
                     imgs, L = [imgs[j] for j in keep], np.asarray(L)[keep]
             lines.append(f"  …     {name}: calibration — {source}")
             result = solve(folder, imgs, L, kind)
-            out = os.path.join(out_root, name) if out_root else os.path.join(folder, f"{name}_HELIO_exports")
+            if after_solve is not None:
+                sub = []
+                result = after_solve(result, sub)
+                lines += [f"  …     {name}: {t}" for t in sub]
             os.makedirs(out, exist_ok=True)
             files, failed = [], []
             for k in keys:
@@ -232,20 +391,34 @@ def run(folders: list[str], keys: list[str], out_root: str | None, *,
                 except Exception as e:                     # one export failing is not the object failing
                     failed.append(f"{k}: {type(e).__name__}: {e}")
             per[name] = {"out": out, "files": files, "failed": failed, "calibration": source}
+            for note in (getattr(export, "notes", None) or {}).pop(name, []):
+                lines.append(f"  …     {name}: {note}")
             ok += 1
             lines.append(f"  OK    {name}  — {len(files)} files" + (f", {len(failed)} exports failed"
                                                                       if failed else ""))
             lines += [f"          {f}" for f in failed]
+            lines.append(f"          → {out}")
+            if not failed:
+                mark_done(out, keys, source, files)
+            status(i, "done" if not failed else "failed",
+                   f"{len(files)} files" + (f", {len(failed)} exports failed" if failed else ""))
         except Exception as e:
             if type(e).__name__ == "Cancelled":
                 lines.append(f"  STOP  cancelled at {name}")
+                status(i, "stopped", "")
                 break
             errors.append(f"{name}: {e}")
             lines.append(f"  ERR   {name}  — {type(e).__name__}: {e}")
-    lines += ["", f"Complete: {ok}/{len(folders)} succeeded, {len(errors)} errors"]
+            status(i, "failed", str(e))
+    lines += ["", f"Complete: {ok}/{len(folders)} succeeded, {len(skipped)} skipped, "
+                  f"{len(errors)} errors"]
+    if skipped:
+        lines += ["", "Skipped (no chrome ball could be read — check the ball is in every "
+                      "photograph and only the capture's own frames are in the folder, or put a "
+                      "light file there, then run these again):"] + [f"  {e}" for e in skipped]
     if errors:
         lines += ["", "Errors:"] + [f"  {e}" for e in errors]
-    log_root = out_root or (os.path.dirname(os.path.normpath(folders[0])) if folders else ".")
+    log_root = log_dir or out_root or (os.path.dirname(os.path.normpath(folders[0])) if folders else ".")
     log_path = os.path.join(log_root, f"HELIO_batch_{time.strftime('%Y%m%d_%H%M%S')}.log")
     try:
         with open(log_path, "w", encoding="utf-8") as fh:
@@ -254,4 +427,4 @@ def run(folders: list[str], keys: list[str], out_root: str | None, *,
         log_path = ""
     progress(len(folders), len(folders), "")
     return {"ok": ok, "total": len(folders), "errors": errors, "objects": per, "log": log_path,
-            "lines": lines}
+            "lines": lines, "skipped": skipped}

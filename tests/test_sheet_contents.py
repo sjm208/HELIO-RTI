@@ -212,15 +212,20 @@ def main():
     s2 = PS.Sheet(title="Test", full_size=(600, 200), albedo=wide, views=[], hero=None,
                   compass={az: wide for az in range(0, 360, 45)}, normals=np.dstack([np.zeros((200, 600))] * 2
                                                                                     + [np.ones((200, 600))]))
-    page = PS._compass(s2)
-    g = np.asarray(page.convert("L")).astype(int)
-    # the N picture: a 780 px square round (page centre, 920); a 3:1 picture fills 780 x 260 of it,
-    # so its bottom edge is at 920 + 130 = 1050 - and its caption just under that, not at the square's foot
-    band = g[:, PS.PAGE_W // 2 - 120:PS.PAGE_W // 2 + 120]
-    text_rows = np.where((band < 150).sum(axis=1) > 3)[0]
-    under = text_rows[(text_rows > 1052) & (text_rows < 1400)]
-    check(f"the eight-direction page puts each caption just under its picture (text at {under[:1]})",
-          len(under) > 0 and under[0] < 1100, under[:3])
+    pg = PS._Page()
+    y0 = pg.y
+    PS._compass(pg, s2)
+    check(f"the eight directions are a section, well under a page ({pg.y - y0} px)",
+          pg.y - y0 < PS.PAGE_H * 0.6 and len(pg.done) == 0, pg.y - y0)
+    s2.lights = np.array([[np.sin(a), np.cos(a), 0.6] for a in np.linspace(0, 6, 8)])
+    pg = PS._Page()
+    PS._compass(pg, s2)
+    g = np.asarray(pg.im.convert("RGB")).astype(int)
+    gap, cw = 36, (PS.PAGE_W - 2 * PS.M - 72) // 3
+    mid = g[:, PS.M + cw + gap + 10:PS.M + 2 * cw + gap - 10]
+    accent = np.array(PS.ACCENT[:3] if isinstance(PS.ACCENT, tuple) else (0, 0, 0))
+    check("…with the capture's lights drawn in its middle",
+          isinstance(PS.ACCENT, tuple) and (np.abs(mid - accent).sum(axis=2) < 30).sum() > 50)
     del Image, app
     print(f"\nResults: {PASS} passed, {FAIL} failed out of {PASS + FAIL} tests")
     return 1 if FAIL else 0

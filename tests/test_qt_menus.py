@@ -253,6 +253,11 @@ def main():
     answers["save"] = loupe
     check("…and with one, saves its region at full resolution", fire("view.export_loupe")
           and os.path.exists(loupe) and cv2.imread(loupe, cv2.IMREAD_UNCHANGED) is not None, boxes)
+    n_shots = len(getattr(w, "sheet_shots", []))
+    w.set_centre_mode("image")
+    check("Add to Publication puts the 2D view on the publication sheet",
+          fire("view.add_to_publication") and len(w.sheet_shots) == n_shots + 1
+          and w.sheet_shots[-1][2] == "view", [s[0] for s in getattr(w, "sheet_shots", [])])
     asked = []
     keep = w.open_record_dialog
     w.open_record_dialog = lambda style="turntable", relief=None: asked.append(style)

@@ -312,6 +312,10 @@ def _specs() -> list[Spec]:
         S("view.snapshot", "Save View…", "View", "Ctrl+Alt+S", needs="solved", handler="save_view",
           keywords="snapshot tiff export current visual picture full resolution 3d relief "
           "screenshot png jpeg 4k 8k centre side by side high resolution"),
+        S("view.add_to_publication", "Add to Publication", "View", "Ctrl+Shift+D", needs="solved",
+          handler="add_view_to_publication",
+          keywords="publication sheet add picture 3d relief view keep several views snapshot "
+          "publish plate"),
         S("view.export_loupe", "Save Loupe Region…", "View", needs="solved", handler="export_loupe",
           keywords="magnifier region full resolution crop"),
         S("view.mode:image", "Image", "View/Centre", "Alt+1", handler="set_centre_mode",

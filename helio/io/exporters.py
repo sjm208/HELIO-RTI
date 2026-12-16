@@ -1412,6 +1412,10 @@ kbd{display:inline-block;background:#1a1a2e;border:1px solid #444;border-radius:
     <input type="range" id="s_rough" min="0" max="1" step="0.01" value="0.65"></div>
   <div class="row"><label>Metalness <span class="val" id="v_metal">0.0</span></label>
     <input type="range" id="s_metal" min="0" max="1" step="0.01" value="0.0"></div>
+  <div class="row"><label>Grey &harr; Colour <span class="val" id="v_col">1.00</span></label>
+    <input type="range" id="s_col" min="0" max="1" step="0.01" value="1"
+      title="Left: plain grey, so only the shape shows. Right: the object's own colour. G switches."></div>
+  <div class="hint" style="margin-top:0">Slide left for plain grey (the shape alone), right for colour &middot; <kbd>G</kbd> switches</div>
   <hr>
   <h2>Light Compass</h2>
   <div style="text-align:center;margin-bottom:6px;">
@@ -1425,7 +1429,7 @@ kbd{display:inline-block;background:#1a1a2e;border:1px solid #444;border-radius:
   <div class="krow"><span><kbd>R</kbd> Reset</span><span><kbd>S</kbd> Screenshot</span></div>
   <div class="krow"><span><kbd>F</kbd> Fit view</span><span><kbd>L</kbd> 360&deg; Sweep</span></div>
   <div class="krow"><span><kbd>&larr;</kbd><kbd>&rarr;</kbd> Azimuth</span><span><kbd>&uarr;</kbd><kbd>&darr;</kbd> Elevation</span></div>
-  <div class="krow"><span><kbd>D</kbd> Deep Time</span><span></span></div>
+  <div class="krow"><span><kbd>D</kbd> Deep Time</span><span><kbd>G</kbd> Grey / colour</span></div>
   <div class="hint" style="margin-top:4px;">
     <kbd>LMB</kbd> Rotate &nbsp; <kbd>Space</kbd>/<kbd>&#8984;</kbd>+Drag Pan &nbsp; <kbd>RMB</kbd> Pan &nbsp; <kbd>Scroll</kbd> Zoom<br>
     <kbd>&#8679;</kbd>+Drag Sweep light
@@ -1486,6 +1490,22 @@ window.addEventListener('keydown',e=>{if(e.code==='Space'&&!e.repeat){
   controls.mouseButtons.LEFT=THREE.MOUSE.PAN;renderer.domElement.style.cursor='grab';e.preventDefault();}});
 window.addEventListener('keyup',e=>{if(e.code==='Space'){
   controls.mouseButtons.LEFT=THREE.MOUSE.ROTATE;renderer.domElement.style.cursor='';}});
+/* Grey <-> Colour: every mesh's colour is mixed towards one plain grey, as bright
+   on average as the photograph, so sliding changes the colour and not the light. */
+const colourU={value:1}, greyU={value:new THREE.Color(0.45,0.45,0.45)};
+function greyable(m){
+  m.onBeforeCompile=sh=>{sh.uniforms.uColour=colourU;sh.uniforms.uGrey=greyU;
+    sh.fragmentShader='uniform float uColour;\\nuniform vec3 uGrey;\\n'+sh.fragmentShader.replace(
+      '#include <color_fragment>',
+      '#include <color_fragment>\\n\\tdiffuseColor.rgb=mix(uGrey,diffuseColor.rgb,uColour);');};
+}
+function greyFrom(img){            /* the photograph's mean brightness, linear */
+  try{const c=document.createElement('canvas');c.width=c.height=64;const x=c.getContext('2d');
+    x.drawImage(img,0,0,64,64);const d=x.getImageData(0,0,64,64).data;let sum=0;
+    const lin=v=>{v/=255;return v<=0.04045?v/12.92:Math.pow((v+0.055)/1.055,2.4);};
+    for(let i=0;i<d.length;i+=4) sum+=0.2126*lin(d[i])+0.7152*lin(d[i+1])+0.0722*lin(d[i+2]);
+    const g=Math.min(0.8,Math.max(0.05,sum/(d.length/4)));greyU.value.setRGB(g,g,g);}catch(e){}
+}
 new THREE.GLTFLoader().load('document_model.glb',gltf=>{
   loadedModel=gltf.scene;
   loadedModel.traverse(c=>{
@@ -1495,6 +1515,8 @@ new THREE.GLTFLoader().load('document_model.glb',gltf=>{
     c.material.roughness = 0.65;
     c.material.metalness = 0.0;
     c.material.side = THREE.DoubleSide;
+    greyable(c.material);
+    if(hasTex && c.material.map.image) greyFrom(c.material.map.image);
     c.material.needsUpdate = true;
   });
   scene.add(loadedModel);
@@ -1524,6 +1546,7 @@ sl('s_exp','v_exp',v=>{renderer.toneMappingExposure=v;});
 sl('s_rough','v_rough',v=>{if(loadedModel)loadedModel.traverse(c=>{if(c.isMesh){c.material.roughness=v;c.material.needsUpdate=true;}});});
 sl('s_metal','v_metal',v=>{if(loadedModel)loadedModel.traverse(c=>{if(c.isMesh){c.material.metalness=v;c.material.needsUpdate=true;}});});
 sl('s_bg','v_bg',v=>{bgCol.setRGB(v*0.13,v*0.13,v*0.13);scene.background=bgCol;});
+sl('s_col','v_col',v=>{colourU.value=v;});
 sl('s_spd','v_spd',v=>{ sweepSpeed=v; });
 
 let panelOpen=true;
@@ -1686,6 +1709,8 @@ window.addEventListener('keydown',e=>{
   }
   if(e.key==='l'||e.key==='L') toggle360();
   if(e.key==='d'||e.key==='D') startDTE();
+  if(e.key==='g'||e.key==='G'){const el=document.getElementById('s_col');
+    el.value=parseFloat(el.value)>0.5?0:1;el.dispatchEvent(new Event('input'));}
   if(e.key==='s'||e.key==='S'){e.preventDefault();takeScreenshot();}
   if(e.key==='ArrowLeft'){lightAz=(lightAz-5)%360;updateRakingLight();}
   if(e.key==='ArrowRight'){lightAz=(lightAz+5)%360;updateRakingLight();}

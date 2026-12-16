@@ -6,7 +6,7 @@ any measured lines drawn on it, and the scale bar under it, beside a grid of
 the views chosen, each captioned under its picture; the section's profile;
 the details (each a row of the same crop under several views); pictures
 from the 3D views; and a footer with the lights and how the result was
-made.  An optional second page shows the surface lit from eight directions
+made.  An optional section shows the surface lit from eight directions
 round its normal map (the light compass).
 
 No words are set over a picture: captions and figures go under or beside
@@ -80,7 +80,7 @@ class Sheet:
     subtitle: str = ""
     object_rows: list[tuple[str, str]] = field(default_factory=list)
     capture_rows: list[tuple[str, str]] = field(default_factory=list)
-    score: dict | None = None             # process_tools.overall_score
+    score: dict | None = None             # the badge: quality_badge's {"word", "line"}
     lights: np.ndarray | None = None      # (N, 3), +Y up
     mm_per_px: float | None = None
     section: dict | None = None           # {"a_px", "b_px", "dist", "z", "unit", "length", "length_unit", "rq"}
@@ -92,7 +92,10 @@ class Sheet:
     shots: list[tuple[str, np.ndarray]] = field(default_factory=list)   # 3D pictures, captioned
     shots_heading: str = "In 3D"
     tools: list[tuple[str, np.ndarray]] = field(default_factory=list)   # the tools' results, captioned
-    compass: dict | None = None           # {azimuth: picture} for the second page
+    # Written passages (an AI condition report or caption, kept from Ask AI): (heading, text, note);
+    # the note, in small type under it, says where it came from (machine-generated, by which model).
+    texts: list[tuple[str, str, str]] = field(default_factory=list)
+    compass: dict | None = None           # {azimuth: picture}: the eight-directions section
     normals: np.ndarray | None = None     # for the compass's centre
     footer: list[str] = field(default_factory=list)
     paper: str = "A3"                     # "A3", "A4" (the A3 page scaled: the same shape) or
@@ -264,18 +267,37 @@ class _Page:
 
 # ── the parts of the page ──────────────────────────────────────────────
 
+def quality_badge(med: float, p95: float) -> dict:
+    """What the sheet says of the capture's quality, for readers who never saw Helio:
+    a grade in words from how sure the surface directions are (the median and 95th
+    percentile of the normal uncertainty, as process_tools.precision_rating), never
+    the 0-100 ranking score, which on a shiny object reads as a failure when the
+    record is a good one."""
+    if med < 1.0 and p95 < 3.0:
+        word, use = "Measurement grade", "fit to measure from"
+    elif med < 3.0 and p95 < 8.0:
+        word, use = "Research grade", "fit to compare and publish"
+    else:
+        word, use = "Visual record", "for seeing and reading the surface"
+    deg = f"{med:.1f}" if med < 3 else f"{med:.0f}"
+    return {"word": word, "line": f"surface directions to about {deg}°", "use": use}
+
+
 def _header(pg: _Page, s: Sheet):
     d = pg.d
     d.text((M, pg.y), s.title, font=F(72, True), fill=INK)
+    bw = 500
     if s.subtitle:
-        for k, line in enumerate(_wrap(d, s.subtitle, F(36), PAGE_W - 2 * M - 420)[:2]):
+        for k, line in enumerate(_wrap(d, s.subtitle, F(36), PAGE_W - 2 * M - bw - 80)[:2]):
             d.text((M, pg.y + 100 + k * 46), line, font=F(36), fill=INK2)
-    if s.score:
-        x, y = PAGE_W - M - 340, pg.y
-        d.rounded_rectangle((x, y, x + 340, y + 150), 20, fill=CARD, outline=RULE, width=3)
-        d.text((x + 28, y + 14), str(s.score["score"]), font=F(88, True), fill=INK)
-        d.text((x + 175, y + 32), s.score["word"], font=F(36, True), fill=ACCENT)
-        d.text((x + 175, y + 82), "score of 100", font=F(26), fill=INK3)
+    if s.score and s.score.get("word"):
+        x, y = PAGE_W - M - bw, pg.y
+        d.rounded_rectangle((x, y, x + bw, y + 150), 20, fill=CARD, outline=RULE, width=3)
+        d.text((x + 30, y + 18), s.score["word"], font=F(42, True), fill=ACCENT)
+        if s.score.get("line"):
+            d.text((x + 30, y + 74), s.score["line"], font=F(26), fill=INK2)
+        if s.score.get("use"):
+            d.text((x + 30, y + 108), s.score["use"], font=F(26), fill=INK3)
     pg.y += 210
 
 
@@ -779,20 +801,66 @@ def _tools(pg: _Page, s: Sheet):
         pg.y += h + 110
 
 
-def _light_dome(size: int, lights):
+def _texts(pg: _Page, s: Sheet):
+    """Each written passage under its own heading, in two thirds of the page's width
+    (a comfortable line to read), paragraph by paragraph; its note in small type."""
+    W = int((PAGE_W - 2 * M) * 0.68)
+    for item in s.texts:
+        head, body = item[0], item[1]
+        note = item[2] if len(item) > 2 else ""
+        pg.heading(head or "Notes", room=260)
+        for para in [p.strip() for p in str(body).replace("\r", "").split("\n")]:
+            if not para:
+                pg.y += 18
+                continue
+            bullet = para[:2] in ("- ", "* ", "• ")
+            text = para[2:] if bullet else para
+            lines = _wrap(pg.d, text, F(30), W - (40 if bullet else 0))
+            for k, line in enumerate(lines):
+                pg.need(44)
+                if bullet and k == 0:
+                    pg.d.text((M, pg.y), "•", font=F(30), fill=INK2)
+                pg.d.text((M + (40 if bullet else 0), pg.y), line, font=F(30), fill=INK)
+                pg.y += 44
+            pg.y += 10
+        if note:
+            for line in _wrap(pg.d, note, F(24), W):
+                pg.need(36)
+                pg.d.text((M, pg.y), line, font=F(24), fill=INK3)
+                pg.y += 36
+        pg.y += 40
+
+
+def _light_dome(size: int, lights, labels: bool = False):
+    """The lights seen from above: north at the top, the rim the horizon. Rings at
+    30° and 60° up when *labels* (and the compass letters), so a reader sees both
+    which side each light came from and how low it was."""
     from PIL import Image, ImageDraw
     im = Image.new("RGB", (size, size), CARD)
     d = ImageDraw.Draw(im)
-    c, r = size / 2, size / 2 - 16
-    for k in (1.0, 0.66, 0.33):
+    pad = 44 if labels else 16
+    c, r = size / 2, size / 2 - pad
+    for elev in (0, 30, 60):                         # a light e° up sits at cos(e) of the radius
+        k = math.cos(math.radians(elev))
         d.ellipse((c - r * k, c - r * k, c + r * k, c + r * k), outline=RULE, width=2)
+        if labels and elev:                          # on the diagonal, clear of the compass lines
+            q = r * k * math.cos(math.radians(45))
+            d.text((c + q + 4, c + q - 2), f"{elev}°", font=F(max(14, size // 26)), fill=INK3)
     d.line((c - r, c, c + r, c), fill=RULE, width=1)
     d.line((c, c - r, c, c + r), fill=RULE, width=1)
+    dot = max(7, size // 60)
     for lx, ly, _lz in np.asarray(lights, float):
         if np.isfinite(lx) and np.isfinite(ly):
             px, py = c + lx * r, c - ly * r
-            d.ellipse((px - 7, py - 7, px + 7, py + 7), fill=ACCENT)
-    d.text((c - 8, 0), "N", font=F(20, True), fill=INK3)
+            d.ellipse((px - dot, py - dot, px + dot, py + dot), fill=ACCENT)
+    if labels:
+        f_ = F(max(18, size // 22), True)
+        for t, (x, y) in (("N", (c, pad / 2)), ("S", (c, size - pad / 2)),
+                          ("W", (pad / 2, c)), ("E", (size - pad / 2, c))):
+            w_ = d.textlength(t, font=f_)
+            d.text((x - w_ / 2, y - size // 44), t, font=f_, fill=INK2)
+    else:
+        d.text((c - 8, 0), "N", font=F(20, True), fill=INK3)
     return im
 
 
@@ -800,7 +868,7 @@ FOOTER_STRETCH = 0.12        # a page this much taller, rather than a page for t
 
 
 def _footer(pg: _Page, s: Sheet):
-    lit = s.lights is not None and len(s.lights)
+    lit = s.lights is not None and len(s.lights) and not (s.compass and _compass_shows_lights(s))
     h = max(30 + 240 if lit else 0, 30 + (100 if lit else 0) + 38 * len(s.footer)) + 20
     short = pg.y + h + M - pg.im.height
     if 0 < short <= FOOTER_STRETCH * PAGE_H and pg.y > M + 10:
@@ -821,42 +889,70 @@ def _footer(pg: _Page, s: Sheet):
     pg.y = max(pg.y + h, y + 38 * len(s.footer) + 20)
 
 
-def _compass(s: Sheet):
-    """The second page: lit from eight directions round the normal map."""
+def _compass_shows_lights(s: Sheet) -> bool:
+    return s.lights is not None and len(s.lights) > 0
+
+
+def _compass(pg: _Page, s: Sheet):
+    """Lit from eight directions: each relit view where its light came from, in a
+    three-by-three grid, with how the capture itself was lit in the middle (the
+    lights seen from above).  A section of the sheet, a third of a page or so; it
+    was a page of its own, larger than it needed to be."""
     if not s.compass:
-        return None
-    pg = _Page()
-    pg.d.text((M, pg.y), s.title + "  ·  lit from eight directions", font=F(60, True), fill=INK)
-    pg.y += 130
-    box = object_box(s.albedo)
-    x1, y1, x2, y2 = box
-    # on an oval, so eight portrait or landscape pictures fill the page
-    cx, cy, Rx, Ry = PAGE_W // 2, 2620, 1200, 1700
-    t = 1150
-    if s.normals is not None:
-        nm = np.clip((np.asarray(s.normals, float) * 0.5 + 0.5) * 255, 0, 255).astype(np.uint8)
-        tile, (_ix, iy, _iw, ih) = _fit(nm[y1:y2, x1:x2], t, t)
-        pg.im.paste(tile, (cx - t // 2, cy - t // 2))
-        # captions go under the picture, not under the square it is fitted in: a wide
-        # object left them hundreds of pixels below it, beside the next picture
-        lab = "surface directions"
-        pg.d.text((cx - pg.d.textlength(lab, font=F(28, True)) / 2, cy - t // 2 + iy + ih + 12), lab,
-                  font=F(28, True), fill=INK2)
+        return
+    pg.heading("Lit from eight directions", room=900)
+    x1, y1, x2, y2 = object_box(s.albedo)
+    gap = 30
+    GW = int((PAGE_W - 2 * M) * 0.62)                   # the grid; its explanation beside it
+    cw = (GW - 2 * gap) // 3
+    asp = (y2 - y1) / max(1, (x2 - x1))
+    ch = int(min(max(cw * asp, cw * 0.45), cw * 0.9))   # each picture's room, by the object's shape
+    cap_h = 42
     names = {0: "N", 45: "NE", 90: "E", 135: "SE", 180: "S", 225: "SW", 270: "W", 315: "NW"}
-    size = 780
+    cell = {315: (0, 0), 0: (1, 0), 45: (2, 0), 270: (0, 1), 90: (2, 1),
+            225: (0, 2), 180: (1, 2), 135: (2, 2)}
+    pg.need(3 * (ch + cap_h + gap) + 120)
+    y0 = pg.y
     for az, img in sorted(s.compass.items()):
-        a = math.radians(az)
-        x, y = cx + Rx * math.sin(a), cy - Ry * math.cos(a)
-        tile, (_ix, iy, _iw, ih) = _fit(stretch(_rgb(img)[y1:y2, x1:x2]), size, size)
-        pg.im.paste(tile, (int(x - size / 2), int(y - size / 2)))
-        lab = f"lit from the {names.get(az, f'bearing {az}°')}"
-        pg.d.text((x - pg.d.textlength(lab, font=F(28, True)) / 2, y - size / 2 + iy + ih + 8), lab,
-                  font=F(28, True), fill=INK2)
-    pg.y = cy + Ry + size / 2 + 90
-    pg.d.text((M, pg.y), "Each view is the surface relit from that side, low (25° up), from its "
-                         "normals: marks that run across the light show, marks along it fade.",
-              font=F(28), fill=INK2)
-    return pg.im
+        col, row = cell.get(int(az) % 360, (None, None))
+        if col is None:
+            continue
+        x, y = M + col * (cw + gap), y0 + row * (ch + cap_h + gap)
+        tile, (_ix, iy, _iw, ih) = _fit(stretch(_rgb(img)[y1:y2, x1:x2]), cw, ch)
+        pg.im.paste(tile, (x, y))
+        lab = names.get(int(az) % 360, f"{az}°")
+        pg.d.text((x + cw / 2 - pg.d.textlength(lab, font=F(26, True)) / 2, y + iy + ih + 6), lab,
+                  font=F(26, True), fill=INK2)
+    # the middle: how the capture was lit
+    x, y = M + cw + gap, y0 + ch + cap_h + gap
+    lit = _compass_shows_lights(s)
+    if lit:
+        side = min(cw, ch)
+        pg.im.paste(_light_dome(side, s.lights, labels=True),
+                    (int(x + (cw - side) / 2), int(y + (ch - side) / 2)))
+    elif s.normals is not None:
+        nm = np.clip((np.asarray(s.normals, float) * 0.5 + 0.5) * 255, 0, 255).astype(np.uint8)
+        tile, _ = _fit(nm[y1:y2, x1:x2], cw, ch)
+        pg.im.paste(tile, (x, y))
+    # beside the grid: what it shows
+    tx, tw = M + GW + 70, PAGE_W - M - (M + GW + 70)
+    ty = y0
+    paras = ["Each picture is the surface relit from that side, low (25° up), worked out from "
+             "the surface directions: marks that run across the light show, marks along it fade. "
+             "N is the top of the object as shown."]
+    if lit:
+        el = np.degrees(np.arcsin(np.clip(np.asarray(s.lights, float)[:, 2], -1, 1)))
+        el = el[np.isfinite(el)]
+        span = f", {el.min():.0f}–{el.max():.0f}° up" if len(el) else ""
+        paras.append(f"In the middle: the {len(s.lights)} lights the photographs were taken "
+                     f"with{span}, seen from above. The rim is the horizon; the rings are "
+                     f"30° and 60° up.")
+    for para in paras:
+        for line in _wrap(pg.d, para, F(28), tw):
+            pg.d.text((tx, ty), line, font=F(28), fill=INK2)
+            ty += 42
+        ty += 26
+    pg.y = max(y0 + 3 * (ch + cap_h + gap), ty) + 30
 
 
 PAPER_SIZES_MM = {"A3": (297, 420), "A4": (210, 297), "Letter": (215.9, 279.4)}
@@ -946,7 +1042,7 @@ def balanced(name: str, a) -> np.ndarray:
 
 def make(s: Sheet, path_base: str) -> list[str]:
     """The sheet as *path_base*.jpg and .pdf (and .png when asked), on A3 or
-    A4, with the compass as a second page when asked.  Returns the files
+    A4, with the eight-directions section when asked.  Returns the files
     written."""
     s = turned(s)
     box = object_box(s.albedo)
@@ -959,9 +1055,11 @@ def make(s: Sheet, path_base: str) -> list[str]:
     _details(pg, s, box)
     _tools(pg, s)
     _shots(pg, s)
+    _compass(pg, s)
+    _texts(pg, s)
     _footer(pg, s)
     pages = pg.pages()
-    second = _compass(s)
+    second = None                    # the eight directions are a section now, not a page
     dpi = DPI if s.quality != "screen" else DPI // 2
     pages = [to_paper(im, s.paper, dpi) for im in pages]
     second = None if second is None else to_paper(second, s.paper, dpi)

@@ -495,6 +495,11 @@ class HighDetail3D(QWidget):
         save.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         save.clicked.connect(self.save_view)
         vb.addWidget(save)
+        pub = button("Add to publication", "quiet", "This view, as it is turned and lit now, as a "
+                     "picture on the publication sheet. Change it and add again for several.")
+        pub.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        pub.clicked.connect(lambda: self.win.add_sheet_shot("hd"))
+        vb.addWidget(pub)
         clear = button("Clear", "quiet", "Forget the saved views.")
         clear.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         clear.clicked.connect(self.clear_views)

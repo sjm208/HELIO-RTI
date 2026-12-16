@@ -337,6 +337,8 @@ class InspectWorkspace:
         cl.setSpacing(0)
         cl.addWidget(self._centre_bar())
         self.viewport = Viewport("Import images to see them here")
+        if getattr(self, "_initial_surround", None):
+            self.viewport.set_surround(self._initial_surround)    # as last chosen; black to start
         self.dome = LightDome(150)
         self.dome.changed.connect(self._dome_moved)
         self.dome.hide()
@@ -765,7 +767,10 @@ class InspectWorkspace:
                  "Relief plugin.  ⇧⌘G"),
                 ("This view", "view.snapshot",
                  "Save View: the image at full resolution as a TIFF, the 3D relief, or "
-                 "both as the centre shows them.  S"))):
+                 "both as the centre shows them.  S"),
+                ("Add to publication", "view.add_to_publication",
+                 "Put this view on the publication sheet as it is now. Change the view and "
+                 "add again for several.  ⇧⌘D"))):
             b = button(text, "", tip)
             b.clicked.connect(lambda _c=False, i=sid: self.reg.trigger(i))
             qrow.addWidget(b, i // 2, i % 2)
@@ -888,6 +893,7 @@ class InspectWorkspace:
         self.relief_clay.currentTextChanged.connect(self._relief_clay)
         crow.addWidget(self.relief_clay, 1)
         self.sec_relief.add_layout(crow)
+        self._keep_relief_choices()
 
         self.sec_shape = Section("Shape", "relief_shape", store, open_=False,
                                  tip="How the heights are made from the depth.")
@@ -971,6 +977,11 @@ class InspectWorkspace:
         rb.addWidget(b_turn, 0, 1)
         rb.addWidget(b_fly, 1, 0)
         rb.addWidget(b_light, 1, 1)
+        b_pub = button("Add this view to the publication", "primary",
+                       "The 3D relief, turned and lit as it is now, as a picture on the "
+                       "publication sheet. Turn or relight it and add again for several views.  ⇧⌘D")
+        b_pub.clicked.connect(lambda: self.reg.trigger("view.add_to_publication"))
+        rb.addWidget(b_pub, 2, 0, 1, 2)
         self.sec_relief.add_layout(rb)
         self.relief_window_note = label("", "caption", wrap=True)
         self.sec_relief.add(self.relief_window_note)
@@ -1099,7 +1110,10 @@ class InspectWorkspace:
             b.clicked.connect(lambda _c=False, c=colour: self.set_surround(c))
             sw.addWidget(b)
             self.surround_buttons[key] = b
-        self.surround_buttons["theme"].setChecked(True)
+        keep = str(self.win.prefs.value("inspect_surround", "black"))
+        keep = keep if keep in self.surround_buttons else "black"
+        self.surround_buttons[keep].setChecked(True)
+        self._initial_surround = dict((k, c) for k, _n, c in self.SURROUNDS)[keep]
         # The selection (the classic's Shift-drag crop): what Publish exports
         # and the Research tools analyse, until cleared.
         bl.addSpacing(8)
@@ -1113,6 +1127,15 @@ class InspectWorkspace:
         self.btn_select.setAccessibleName("Select a region")
         self.btn_select.toggled.connect(self._select_toggled)
         bl.addWidget(self.btn_select)
+        self.btn_autocrop = QToolButton()
+        self.btn_autocrop.setText("Auto")
+        self.btn_autocrop.setToolTip("Select round the object with a margin, the chrome ball and "
+                                     "scale left out: for an object on a dark surround. The margin "
+                                     "is set in File › Batch Process Folders (10% of the object's "
+                                     "shorter side to start with).")
+        self.btn_autocrop.setAccessibleName("Select round the object")
+        self.btn_autocrop.clicked.connect(self.auto_select)
+        bl.addWidget(self.btn_autocrop)
         self.sel_note = label("", "caption")
         bl.addWidget(self.sel_note)
         self.btn_sel_clear = QToolButton()
@@ -1284,6 +1307,7 @@ class InspectWorkspace:
         self.sel_note.setVisible(has)
         self.btn_sel_clear.setVisible(has)
         self.btn_select.setEnabled(r is not None)
+        self.btn_autocrop.setEnabled(r is not None)
         if not has:
             self.viewport.clear_selection()
             return
@@ -1298,7 +1322,28 @@ class InspectWorkspace:
             bx, by = image_point(x2, y2, D.w, D.h, self.win.display)
             self.viewport.show_selection(ax, ay, bx, by)
 
+    def auto_select(self):
+        """The selection round the object (helio.application.auto_crop)."""
+        from helio.application.auto_crop import DEFAULT_MARGIN_PCT, object_box
+        r = self.project.result
+        if r is None:
+            return
+        pic = r.albedo_rgb_full if r.albedo_rgb_full is not None else r.albedo_grey_full
+        margin = float(self.win.prefs.value("autocrop_margin", DEFAULT_MARGIN_PCT))
+        found = object_box(pic, margin)
+        if found is None:
+            self.win.flash("No object stands out from the surround here: drag a box with Select.", 8)
+            return
+        self.win.set_selection(found["box"])
+        n = found["left_out"]
+        if n:
+            self.win.flash(f"Selected round the object, {margin:g}% margin; {n} other "
+                           f"thing{'s' if n > 1 else ''} (ball, scale) left out.", 8)
+
     def set_surround(self, colour):
+        for k, _n, c in self.SURROUNDS:
+            if c == colour:
+                self.win.prefs.setValue("inspect_surround", k)
         self.viewport.set_surround(colour)
         if self.relief is not None:
             self.relief.surround = colour
@@ -1371,6 +1416,47 @@ class InspectWorkspace:
             x += pw + int(round(gap * k))
         return out
 
+    # The 3D relief's choices, kept between launches (prefs relief3d/...); the
+    # height is left to each solve (its true shape), the rest kept as chosen.
+    _KEPT_ROWS = ("ambient", "diffuse", "specular", "shine", "contour")
+
+    def _keep_relief_choices(self):
+        P = self.win.prefs
+
+        def restore(seg, key):
+            v = P.value(f"relief3d/{key}", None)
+            if v is not None and str(v) in seg.buttons:
+                seg.set_current(str(v))
+            seg.chosen.connect(lambda k, _key=key: P.setValue(f"relief3d/{_key}", k))
+        restore(self.relief_kind, "kind")
+        restore(self.relief_material, "material")
+        restore(self.relief_mesh, "mesh")
+        for k in self._KEPT_ROWS:
+            row = self.relief_rows[k]
+            v = P.value(f"relief3d/{k}", None)
+            if v is not None:
+                try:
+                    row.set_value(float(v))
+                except (TypeError, ValueError):
+                    pass
+            row.changed.connect(lambda _k, v, _f, key=k: P.setValue(f"relief3d/{key}", float(v)))
+        v = P.value("relief3d/clay", None)
+        if v:
+            self.relief_clay.setCurrentText(str(v))
+        self.relief_clay.currentTextChanged.connect(lambda t: P.setValue("relief3d/clay", t))
+
+    def _apply_kept_relief(self):
+        """A new relief view takes the panel's choices (kept from the last launch)."""
+        r = self.relief
+        try:
+            r.set_mesh_step(float(self.relief_mesh.current()))
+        except (TypeError, ValueError):
+            pass
+        mat = self.relief_material.current()
+        if mat and mat != "colour":
+            r.set_material(mat)
+        self._relief_clay(self.relief_clay.currentText())
+
     def _ensure_relief(self):
         if self.relief is not None:
             return self.relief
@@ -1391,6 +1477,8 @@ class InspectWorkspace:
         self.split.addWidget(box)
         lx, ly, lz = self._current_light()
         self.relief.set_light_screen(lx, ly, lz)
+        if hasattr(self, "relief_mesh"):
+            self._apply_kept_relief()
         return self.relief
 
     def _current_light(self):

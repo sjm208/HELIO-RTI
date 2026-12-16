@@ -134,6 +134,50 @@ def _process():
     ]
 
 
+def _score():
+    return [
+        ("p", "After a solve Process gives a score out of 100. It is a strict self-check, not a "
+              "grade of the picture: it asks whether every photograph agrees about which way each "
+              "point faces, as they would on a perfectly dull, evenly lit surface. A low score "
+              "(\u201cLow agreement\u201d) does not mean you did something wrong, and the "
+              "relief can still look excellent."),
+        ("h", "What the parts mean"),
+        ("pre", "  Lights     (20)   were the lamps spread well round the object?\n"
+                "  Sureness   (60)   do the photographs agree? Shine, gilding and deep\n"
+                "                    tooling make them disagree; few photographs make\n"
+                "                    one bad frame count for more\n"
+                "  Depth      (20)   does the height map fit the directions? Sudden steps,\n"
+                "                    such as a book's edges above the table, cost marks\n"
+                "  Flatness   (20)   does a grey patch or flat area you marked come out\n"
+                "                    flat? Only when one is marked\n"),
+        ("h", "Why a low score can still look great"),
+        ("p", "Your eye reads how the surface changes from point to point: the edge of a stamp, "
+              "the rise of a letter. That comes through clearly even when each angle is a few "
+              "degrees out, as a slightly bent ruler still shows which line is longer. A "
+              "low-scoring solve is fine for looking at and reading the surface. Before quoting "
+              "heights, depths or angles, run Measure › Accuracy check."),
+        ("h", "Shooting shiny or tooled objects for a higher score"),
+        ("pre", "  1  More photographs      24 to 36 frames, not 8: the solver can set\n"
+                "                           aside spoiled frames and still have plenty\n"
+                "  2  Cross-polarise        polarising sheet on the lamps, a polariser on\n"
+                "                           the lens turned until the glare goes; allow\n"
+                "                           1.5 to 2 stops more exposure\n"
+                "  3  Three lamp heights    about 15-20, 30-40 and 55-65 degrees up,\n"
+                "                           each ring spread evenly round the object\n"
+                "  4  Fill the frame        dark surround is left out and adds doubt;\n"
+                "                           keep the ball and ruler near the edge\n"
+                "  5  A matte grey card     flat, at the object's height, in every\n"
+                "                           frame; mark it in Light and flash\n"
+                "  6  Lamps far away        at least 4-5 times the object's width;\n"
+                "                           closer, turn on Near-field correction\n"
+                "  7  The basics            locked tripod, remote release, RAW at\n"
+                "                           f/8-f/11, no clipped highlights, and one\n"
+                "                           frame with the lamps off if the room is lit\n"),
+        ("p", "A whole book always loses some Depth marks at its edges. Measure heights within "
+              "the cover rather than across its edge."),
+    ]
+
+
 def _inspect():
     return [
         ("pre", "  ← →        previous / next view          D   depth map\n"
@@ -307,9 +351,17 @@ def _research():
               "Capture details."),
         ("h", "AI"),
         ("p", "Research › AI asks a language model to identify the object, draft a condition "
-              "report or a figure caption. It is a starting point to check, never a "
+              "report, a figure caption or alt text for a web page, or answers a question of "
+              "your own about the pictures. It is a starting point to check, never a "
               "measurement. Ollama and LM Studio run on this computer: nothing leaves it "
               "and no key is needed. API keys are kept for the session only."),
+        ("p", "“Also send the colour and a raking-light view” sends three aligned pictures "
+              "instead of one, which current vision models compare: it helps most with "
+              "inscriptions, tooling and damage. Find lists the models a provider offers your "
+              "key (or those loaded on this computer), and Helio remembers the one you chose."),
+        ("p", "You can correct the answer in its box, then Add to publication puts it on the "
+              "publication sheet under its own heading, marked as machine-generated, with the "
+              "model and the date."),
     ]
 
 
@@ -320,6 +372,42 @@ def _publish():
               "preset, then Export. File › Export Facsimile makes a relief for 3D printing, "
               "elevated printing or CNC. File › Batch Process Folders runs a whole folder of "
               "objects overnight."),
+        ("h", "Batch: many objects at once"),
+        ("p", "File › Batch Process Folders takes a parent folder with one subfolder of "
+              "photographs per object. Each object finds its own chrome ball and is solved. "
+              "Frames that shifted between shots are lined up first (Line up shifted frames, on to "
+              "start with). Then it is cropped round the object with a margin (10% of its shorter side to "
+              "start with), so the ball, the scale and the bare surround stay out. Every "
+              "export you tick is then written to its own folder. An object whose ball cannot "
+              "be found is skipped, and the report at the end lists it to shoot again or to "
+              "give a light file. 3D models for Sketchfab ticks the Sketchfab package alone. It "
+              "is made with the settings in Publish › 3D model (mesh density, height, edge "
+              "trim, texture size and files), so set those on one object first. They, the "
+              "3D relief's choices and the Inspect surround are kept from one launch to the "
+              "next. More formats, as in Publish lists every other format Publish writes."),
+        ("p", "Add folders… takes an object's own folder or a folder of objects, from any "
+              "drive, as many times as you like; or drag folders in from the Finder. Save list… "
+              "keeps the folders and exports ticked, to run again or carry on later. Check the "
+              "balls looks for the ball in each folder before the run, so one that would be "
+              "skipped shows first. Output puts the exports inside or beside each object's folder, "
+              "or in one folder you choose: a subfolder per object, or arranged as the sources "
+              "are. Each row shows how its object went. With Skip objects already exported, "
+              "running the same list again carries on a run that was stopped."),
+        ("p", "3D model size. Texture files picks PNG (lossless, largest), JPEG colour maps "
+              "(the normal map stays PNG) or JPEG, every map: the normal, occlusion and "
+              "displacement maps and the model's own textures too, a fraction of the size. Keep "
+              "each Sketchfab package under a size you set (Sketchfab takes up to about 200 MB, the value it starts at) "
+              "and a package over it is made again smaller, losing least first: every map as "
+              "JPEG, then the textures halved down to 1K, then a coarser mesh; the report says "
+              "what each object ended at. Publish › 3D model offers JPEG, all maps too."),
+        ("p", "The Relight and 3D viewer, one HTML file to relight the object and turn it in "
+              "3D, comes in three sizes, in Publish and in the batch: For e-mail keeps it under "
+              "50 MB; High (about 150 MB) keeps relight pictures up to 6K and a 3D model of a "
+              "million points with 6K textures; Highest uses 8K pictures and two million points "
+              "with no size limit, for a desktop browser. 8K is about the largest picture "
+              "browsers draw reliably."),
+        ("p", "Inspect's Auto button, beside Select, makes the same crop on the object open "
+              "now; Legend unwrap then reads that selection, turned as the screen shows it."),
         ("p", "Every export records how it was made (the processing record), so a figure "
               "can be traced back to its photographs and settings."),
         ("h", "Records for each discipline"),
@@ -392,7 +480,8 @@ def sections() -> list[tuple[str, list]]:
     engines.append(("pre", "\n".join(f"  {view_name(n)}\n      {ENGINE_BLURBS[n]}\n"
                                             for n in sorted(ENGINE_BLURBS, key=view_name))))
     return [("Start here", _start()), ("Capture: the lights", _capture()),
-            ("Process: solving", _process()), ("Inspect: views", _inspect()), ("Inspect: the 3D relief", _relief()),
+            ("Process: solving", _process()), ("The score and better captures", _score()),
+            ("Inspect: views", _inspect()), ("Inspect: the 3D relief", _relief()),
             ("Measure", _measure()), ("Colour: checking it", _colour()),
             ("Research and AI", _research()), ("Publish", _publish()),
             ("Quick exports", _quick()), ("What the words mean", terms),

@@ -133,6 +133,10 @@ def section_for_sheet(prof: dict, card=None) -> dict:
     return out
 
 
+# The publication sheet's lists, by the kind the Publish list names them.
+SHEET_LISTS = {"section": "sheet_sections", "picture": "sheet_shots", "text": "sheet_texts"}
+
+
 class MainWindow(QMainWindow):
     def __init__(self, appearance: str | None = None):
         super().__init__()
@@ -185,6 +189,7 @@ class MainWindow(QMainWindow):
         self.display = Display(layer="Combined Colour",   # colour, as the approved design shows it
                                colour_gain=1.5)          # a dark photograph's colour, readable
         self.shared = shared_defaults()           # the 3D / export state (classic shared_state)
+        self.restore_kept_shared()
         from helio_qt.model3d import Model3D
         self.model3d = Model3D(self)              # the OpenGL viewer and its settings
         self.bookmarks: dict = {}                 # Safe States, carried by the session
@@ -1121,6 +1126,7 @@ class MainWindow(QMainWindow):
         p.z_from_scale, p.accuracy = False, None
         self.bookmarks = {}
         self.sheet_shots = []                      # the publication sheet's 3D pictures
+        self.sheet_texts = []                      # its written passages: (heading, text, note)
         self.sheet_sections = []                   # …its added sections: (profile, surface)
         p.clear_scale()
         p.z_mm_per_unit = None
@@ -2065,6 +2071,48 @@ class MainWindow(QMainWindow):
         n3d = sum(1 for _c, _im, k in shots if k == "3d")
         return self._add_sheet_picture(f"{name}, {n3d + 1}", pic, "3d")
 
+    def add_view_to_publication(self) -> bool:
+        """View › Add to Publication (⌘⇧D): whatever is being looked at, as a picture on the
+        publication sheet, in one step: the high-detail 3D window when it is in front, else
+        the 3D relief when the centre shows it, else the 2D view as it is lit now.  Set up
+        the view, add it, change the view, add again: as many as are wanted."""
+        hd = getattr(self, "hd3d", None)
+        if hd is not None and hd.isVisible() and hd.isActiveWindow():
+            return self.add_sheet_shot("hd")
+        ins = self.workspaces["Inspect"]
+        if self.project.result is None:
+            self.flash("Process the photographs first.")
+            return False
+        if getattr(ins, "centre_mode", "image") != "image":
+            if ins.relief is not None and ins.relief.gl_ok and ins.relief.data is not None:
+                return self.add_sheet_shot("relief")
+        try:
+            pic = ins.centre_picture(1800)
+        except Exception as e:                      # noqa: BLE001 - said, not raised
+            self.flash(f"The view could not be drawn: {e}")
+            return False
+        from helio.domain.registry import view_name
+        name = view_name(self.view or self.engine) if (self.view or self.engine) else "View"
+        n = sum(1 for c, _im, k in getattr(self, "sheet_shots", []) if k == "view") + 1
+        return self._add_sheet_picture(f"{name}, {n}", pic, "view")
+
+    def add_sheet_text(self, heading: str, text: str, note: str = "") -> bool:
+        """A written passage (an AI report or caption) for the publication sheet,
+        under *heading*, with *note* (where it came from) in small type under it."""
+        text = str(text or "").strip()
+        if not text:
+            return False
+        texts = list(getattr(self, "sheet_texts", []))
+        if any(t[1] == text for t in texts):
+            self.flash("That text is already on the publication sheet.")
+            return False
+        texts.append((heading.strip() or "Notes", text, note))
+        self.sheet_texts = texts
+        self.flash(f"Added to the publication sheet: {heading}. Publish › Publication sheet "
+                   f"shows it under the pictures.")
+        self.project.changed.emit()
+        return True
+
     def add_sheet_tool(self, caption: str, pic) -> bool:
         """A tool's result (a legend's strip, a line drawing, the zones, ...)
         as a picture for the sheet's "From the tools" part."""
@@ -2111,11 +2159,12 @@ class MainWindow(QMainWindow):
 
     # the contents list (Publish): take off, move, rename
     def remove_sheet_item(self, kind: str, i: int):
-        """Take section or picture *i* off the sheet ('section' or 'picture')."""
-        lst = list(getattr(self, "sheet_sections" if kind == "section" else "sheet_shots", []))
+        """Take section, picture or text *i* off the sheet ('section', 'picture' or 'text')."""
+        name = SHEET_LISTS.get(kind, "sheet_shots")
+        lst = list(getattr(self, name, []))
         if 0 <= i < len(lst):
             del lst[i]
-            setattr(self, "sheet_sections" if kind == "section" else "sheet_shots", lst)
+            setattr(self, name, lst)
             if kind == "section":
                 self.name_sections()
             self.project.changed.emit()
@@ -2123,7 +2172,7 @@ class MainWindow(QMainWindow):
     def move_sheet_item(self, kind: str, i: int, by: int) -> int:
         """Move item *i* up (-1) or down (+1); sections take the letters of
         their new place.  Returns its new index."""
-        name = "sheet_sections" if kind == "section" else "sheet_shots"
+        name = SHEET_LISTS.get(kind, "sheet_shots")
         lst = list(getattr(self, name, []))
         j = i + by
         if not (0 <= i < len(lst) and 0 <= j < len(lst)):
@@ -2134,6 +2183,13 @@ class MainWindow(QMainWindow):
             self.name_sections()
         self.project.changed.emit()
         return j
+
+    def rename_sheet_text(self, i: int, heading: str):
+        texts = list(getattr(self, "sheet_texts", []))
+        if 0 <= i < len(texts) and heading.strip():
+            texts[i] = (heading.strip(), *texts[i][1:])
+            self.sheet_texts = texts
+            self.project.changed.emit()
 
     def rename_sheet_picture(self, i: int, caption: str):
         shots = list(getattr(self, "sheet_shots", []))
@@ -2303,7 +2359,8 @@ class MainWindow(QMainWindow):
         opt["notes"] = notes[:60]
         opt["shots"] = [(c, im) for c, im, k in getattr(self, "sheet_shots", []) if k != "tool"]
         opt["tools"] = [(c, im) for c, im, k in getattr(self, "sheet_shots", []) if k == "tool"]
-        if any(k == "file" for _c, _im, k in getattr(self, "sheet_shots", [])):
+        opt["texts"] = list(getattr(self, "sheet_texts", []))
+        if any(k in ("file", "view") for _c, _im, k in getattr(self, "sheet_shots", [])):
             opt["shots_heading"] = "Pictures"
         here = self.selected_result()[1]
         opt["sections"] = [p_ for p_, of in getattr(self, "sheet_sections", [])
@@ -3563,6 +3620,36 @@ class MainWindow(QMainWindow):
             self._quit_asked = True
             self.close()
 
+    # The 3D and export settings (mesh density, height, edge trim, texture size and files,
+    # closed solid, colour, shape and tone), kept between launches so Publish and Batch
+    # start as last left.  Per-capture values (light, scale, tilt, sizes) are not kept.
+    KEPT_SHARED = ("export_step", "edge_trim", "warp_rem", "mesh_smooth", "clay_blend", "height",
+                   "ambient_str", "diffuse_str", "specular_str", "shininess", "hp_sigma",
+                   "use_custom_clay", "clay_r", "clay_g", "clay_b", "micro_relief", "shape_blend",
+                   "hybrid_enabled", "hybrid_mix", "depth_clip_pct", "viewer_gamma",
+                   "viewer_saturation", "shadow_lift", "highlight_clip", "tex_size", "tex_jpeg", "tex_jpeg_all", "rti3d_size",
+                   "mesh_watertight", "mesh_vertex_colours", "export_colour", "center_origin",
+                   "normal_bump", "ao_blend")
+
+    def keep_shared(self):
+        import json
+        keep = {k: self.shared[k] for k in self.KEPT_SHARED if k in self.shared}
+        try:
+            self.prefs.setValue("kept_export_settings", json.dumps(keep))
+        except (TypeError, ValueError):
+            pass
+
+    def restore_kept_shared(self):
+        import json
+        try:
+            kept = json.loads(str(self.prefs.value("kept_export_settings", "") or "{}"))
+        except ValueError:
+            return
+        for k, v in kept.items():
+            if k in self.KEPT_SHARED and k in self.shared and \
+                    isinstance(v, (int, float, str)) and type(v) in (type(self.shared[k]), int, float):
+                self.shared[k] = type(self.shared[k])(v)
+
     def closeEvent(self, e):
         # The window's own close button (and the Dock's Quit) asks too; a
         # close from code has already asked, or has no one to ask.
@@ -3571,6 +3658,7 @@ class MainWindow(QMainWindow):
             e.ignore()
             return
         self.prefs.setValue("geometry", self.saveGeometry())
+        self.keep_shared()
         self.model3d.close()
         self.jobs.shutdown(timeout=60)
         self.thumbs.shutdown()

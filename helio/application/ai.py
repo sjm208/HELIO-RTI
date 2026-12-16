@@ -41,15 +41,15 @@ VENDORS = {
         kind="anthropic", url="https://api.anthropic.com/v1/messages", model="claude-opus-5-5",
         key_env=("ANTHROPIC_API_KEY",), vision=True, local=False,
         hint="→ Get key: console.anthropic.com"),
-    "GPT-4o (OpenAI)": dict(
+    "ChatGPT (OpenAI)": dict(
         kind="openai", url="https://api.openai.com/v1/chat/completions", model="gpt-4o",
         key_env=("OPENAI_API_KEY",), vision=True, local=False,
         hint="→ Get key: platform.openai.com/api-keys"),
-    "Gemini 2.5 Flash (Google)": dict(
+    "Gemini (Google)": dict(
         kind="gemini", url="https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
         model="gemini-2.5-flash", key_env=("GEMINI_API_KEY", "GOOGLE_API_KEY"), vision=True, local=False,
         hint="→ Get key: aistudio.google.com/app/apikey"),
-    "Mistral Large": dict(
+    "Mistral": dict(
         kind="openai", url="https://api.mistral.ai/v1/chat/completions", model="mistral-large-latest",
         key_env=("MISTRAL_API_KEY",), vision=False, local=False,
         hint="→ Get key: console.mistral.ai/api-keys"),
@@ -63,6 +63,15 @@ VENDORS = {
         hint="→ Runs here, no key: lmstudio.ai, load a model and start the server"),
 }
 DEFAULT_VENDOR = "Claude (Anthropic)"
+# Names the providers had in earlier versions, as saved in preferences.
+OLD_VENDOR_NAMES = {"GPT-4o (OpenAI)": "ChatGPT (OpenAI)", "Gemini 2.5 Flash (Google)": "Gemini (Google)",
+                    "Mistral Large": "Mistral"}
+
+
+def vendor_named(name: str) -> str:
+    """*name* as VENDORS has it now (earlier names mapped), else the default."""
+    name = OLD_VENDOR_NAMES.get(name, name)
+    return name if name in VENDORS else DEFAULT_VENDOR
 DEPTHS = ("Brief", "Standard", "Comprehensive")
 
 
@@ -147,19 +156,59 @@ def list_local_models(vendor: str, *, opener=None, timeout: float = 3.0) -> list
     v = VENDORS.get(vendor, {})
     if not v.get("local"):
         return []
+    return list_models(vendor, "", opener=opener, timeout=timeout)
+
+
+# Where each cloud provider lists its models (the local servers' are in VENDORS).
+MODELS_URLS = {"anthropic": "https://api.anthropic.com/v1/models?limit=100",
+               "openai": "https://api.openai.com/v1/models",
+               "gemini": "https://generativelanguage.googleapis.com/v1beta/models?pageSize=200",
+               "mistral": "https://api.mistral.ai/v1/models"}
+
+
+def list_models(vendor: str, key: str = "", *, opener=None, timeout: float = 8.0) -> list[str]:
+    """The models *vendor* offers this key (or a local server has loaded), newest
+    names first where the provider says; empty when none answers.  Model names
+    change every few months, so the list comes from the provider rather than
+    from Helio."""
+    v = VENDORS.get(vendor, {})
+    if not v:
+        return []
+    headers = {}
+    if v.get("local"):
+        url = v["models_url"]
+    else:
+        if not key:
+            return []
+        url = MODELS_URLS.get("mistral" if "mistral.ai" in v["url"] else v["kind"])
+        if v["kind"] == "anthropic":
+            headers = {"x-api-key": key, "anthropic-version": "2023-06-01"}
+        elif v["kind"] == "gemini":
+            headers = {"x-goog-api-key": key}
+        else:
+            headers = {"Authorization": f"Bearer {key}"}
     try:
-        resp = _open(urllib.request.Request(v["models_url"]), timeout, opener)
+        resp = _open(urllib.request.Request(url, headers=headers), timeout, opener)
         data = json.loads(resp.read().decode())
     except Exception:
         return []
     if v["kind"] == "ollama":
         return [m.get("name", "") for m in data.get("models", []) if m.get("name")]
-    return [m.get("id", "") for m in data.get("data", []) if m.get("id")]
+    if v["kind"] == "gemini":
+        return [m["name"].split("/", 1)[-1] for m in data.get("models", [])
+                if m.get("name") and "generateContent" in (m.get("supportedGenerationMethods") or [])]
+    ids = [m.get("id", "") for m in data.get("data", []) if m.get("id")]
+    if "openai.com" in url:      # its list holds speech, image and embedding models too
+        ids = sorted((i for i in ids if i.startswith(("gpt", "o", "chatgpt"))
+                      and not any(t in i for t in ("audio", "tts", "transcribe", "realtime",
+                                                   "embedding", "image", "search"))), reverse=True)
+    return ids
 
 
-def request_for(vendor: str, key: str, prompt: str, image_b64: str | None = None,
+def request_for(vendor: str, key: str, prompt: str, image_b64=None,
                 max_tokens: int = 1024, model: str | None = None) -> urllib.request.Request:
-    """The HTTP request each provider expects (no network)."""
+    """The HTTP request each provider expects (no network).  *image_b64* is one
+    JPEG (base64) or a list of them, sent in order before the prompt."""
     if vendor not in VENDORS:
         raise ValueError(f"Unknown vendor: {vendor}")
     v = VENDORS[vendor]
@@ -169,40 +218,36 @@ def request_for(vendor: str, key: str, prompt: str, image_b64: str | None = None
                          "Enter your key in the AI settings, or choose a model on this computer.")
     if v["local"] and not model:
         raise ValueError(f"Choose which model {vendor.split(' (')[0]} should use.")
-    if not v["vision"]:
-        image_b64 = None
+    images = [] if not v["vision"] or not image_b64 else (
+        [image_b64] if isinstance(image_b64, str) else [i for i in image_b64 if i])
     kind = v["kind"]
     headers = {"content-type": "application/json"}
     if kind == "anthropic":
-        content = []
-        if image_b64:
-            content.append({"type": "image", "source": {"type": "base64", "media_type": "image/jpeg",
-                                                        "data": image_b64}})
+        content = [{"type": "image", "source": {"type": "base64", "media_type": "image/jpeg",
+                                                "data": im}} for im in images]
         content.append({"type": "text", "text": prompt})
         body = {"model": model, "max_tokens": max_tokens,
                 "messages": [{"role": "user", "content": content}]}
         headers.update({"x-api-key": key, "anthropic-version": "2023-06-01"})
         url = v["url"]
     elif kind == "gemini":
-        parts = []
-        if image_b64:
-            parts.append({"inline_data": {"mime_type": "image/jpeg", "data": image_b64}})
+        parts = [{"inline_data": {"mime_type": "image/jpeg", "data": im}} for im in images]
         parts.append({"text": prompt})
         body = {"contents": [{"parts": parts}], "generationConfig": {"maxOutputTokens": max_tokens}}
         headers["x-goog-api-key"] = key           # not ?key= in the URL, where logs keep it
         url = v["url"].format(model=model)
     elif kind == "ollama":
         msg = {"role": "user", "content": prompt}
-        if image_b64:
-            msg["images"] = [image_b64]
+        if images:
+            msg["images"] = images
         body = {"model": model, "messages": [msg], "stream": False,
                 "options": {"num_predict": max_tokens}}
         url = v["url"]
     else:                                          # OpenAI-compatible: OpenAI, Mistral, LM Studio
-        if image_b64:
-            content = [{"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{image_b64}",
-                                                            "detail": "high"}},
-                       {"type": "text", "text": prompt}]
+        if images:
+            content = [{"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{im}",
+                                                            "detail": "high"}} for im in images]
+            content.append({"type": "text", "text": prompt})
         else:
             content = prompt
         body = {"model": model, "max_tokens": max_tokens,
@@ -241,10 +286,15 @@ def read_reply(vendor: str, data: dict) -> str:
         raise RuntimeError(f"Unexpected reply:\n{json.dumps(data, indent=2)[:500]}") from None
 
 
-def call(vendor: str, key: str, prompt: str, image_b64: str | None = None, max_tokens: int = 1024,
-         *, model: str | None = None, timeout: float = 120.0, opener: Callable | None = None) -> str:
+def call(vendor: str, key: str, prompt: str, image_b64=None, max_tokens: int = 1024,
+         *, model: str | None = None, timeout: float | None = None,
+         opener: Callable | None = None) -> str:
     """Ask *vendor*; returns the reply's text or raises with a readable message.
-    *opener(request, timeout)* replaces the network (tests)."""
+    *image_b64*: one picture or a list.  *opener(request, timeout)* replaces the
+    network (tests).  A model on this computer is given longer: a large one on a
+    laptop can take minutes over a comprehensive answer."""
+    if timeout is None:
+        timeout = 600.0 if VENDORS.get(vendor, {}).get("local") else 180.0
     req = request_for(vendor, key, prompt, image_b64, max_tokens, model)
     resp = _open(req, timeout, opener)
     return read_reply(vendor, json.loads(resp.read().decode()))
@@ -458,6 +508,46 @@ def caption_prompt(*, obj_id: str, engine: str) -> tuple[str, int]:
             f"Include: what the render mode reveals about the surface, any technique note, "
             f"and a brief description of the main visible features. "
             f"Format as: 'Fig. X. [Caption text.]'"), 512
+
+
+def alt_text_prompt(*, obj_id: str, engine: str) -> tuple[str, int]:
+    """Alternative text for the picture on a web page or in a catalogue, for
+    people using a screen reader: what is shown, not what it means."""
+    return (f"Write alternative text (alt text) for this picture of '{obj_id or 'an object'}', "
+            f"a photometric stereo image shown in '{engine}' mode, for a museum or library web "
+            "page. One or two plain sentences, at most 250 characters, saying what can be seen: "
+            "the object, its main features and how the image shows them (for example, light "
+            "from a low angle bringing out the tooling). Do not begin with 'Image of' or "
+            "'Picture of', and do not guess dates or makers. Reply with the alt text only."), 200
+
+
+def question_prompt(question: str, *, obj_id: str, engine: str, stats: dict,
+                    n_images: int = 0) -> tuple[str, int]:
+    """A question of the user's own about the pictures, with what Helio knows
+    of them, asking for an answer that says how sure it is."""
+    return (f"You are helping a conservator or researcher look at photometric stereo images of "
+            f"'{obj_id or 'an object'}' (view: {engine}; {n_images} photographs, each lit from "
+            f"a different direction; surface statistics, plane-levelled: {_stats_line(stats)}).\n\n"
+            f"Their question: {question.strip()}\n\n"
+            "Answer in plain English, in at most 250 words. Say what in the pictures your "
+            "answer rests on, and how sure you are. If the pictures cannot answer it, say so "
+            "and say what would (another view, a closer capture, an examination)."), 900
+
+
+# Pictures sent besides the view on screen, each with a line saying what it is.
+EXTRA_VIEWS = (("colour", "the object's colour (reflectance), lit evenly"),
+               ("raking", "the surface lit from a low angle, which brings out relief"))
+
+
+def pictures_note(view: str, extra: list[str]) -> str:
+    """The lines that tell the model which picture is which, when several are sent."""
+    if not extra:
+        return ""
+    names = dict(EXTRA_VIEWS)
+    lines = [f"Picture 1: the {view} view."]
+    lines += [f"Picture {i + 2}: {names.get(k, k)}." for i, k in enumerate(extra)]
+    return ("You are sent several pictures of the same object, aligned with each other:\n"
+            + "\n".join(lines) + "\nUse them together.\n\n")
 
 
 # ── reading the answer ───────────────────────────────────────────────────

@@ -628,8 +628,8 @@ COMBINED_BAKE = ("PCA 1", "PCA 2", "PCA 3")
 
 
 def combined_rti_viewer(out: str, normals, albedo, roughness, spec_var, h: int, w: int,
-                        crop_box, obj_id: str, extra_layers=(), budget_mb: float | None = None
-                        ) -> tuple[float, int]:
+                        crop_box, obj_id: str, extra_layers=(), budget_mb: float | None = None,
+                        max_side: int = 4096) -> tuple[float, int]:
     """The one-file combined RTI viewer.  With *budget_mb* (an e-mail
     attachment, 25 MB) the textures step down 4096 → 768 px until it fits.
     Returns (MB, texture size used)."""
@@ -639,7 +639,7 @@ def combined_rti_viewer(out: str, normals, albedo, roughness, spec_var, h: int, 
         export_combined_rti_viewer_html(out, normals, albedo, roughness, spec_var, h, w, crop_box,
                                         obj_id, extra_layers=list(extra_layers), max_tex=mt)
         return os.path.getsize(out) / 1e6
-    steps = [4096, 3072, 2048, 1536, 1024, 768]
+    steps = [s for s in (8192, 6144, 4096, 3072, 2048, 1536, 1024, 768) if s <= max_side] or [768]
     mb, used = write(steps[0]), steps[0]
     if budget_mb is not None:
         for mt in steps[1:]:
@@ -666,6 +666,22 @@ RTI_3D_LOOK = {"s_exp": 0.30, "s_key": 2.0, "s_fill": 0.9, "s_amb": 1.1, "s_rake
 RTI_3D_TILT = 35.0             # the 3D tab opens looking 35° from overhead, from the object's front
 
 
+# How large the Relight and 3D file may be (shared "rti3d_size"): (words, the Relight
+# tab's budget in MB or None, its largest picture side, the whole file's budget in MB
+# or None, the 3D tab's tiers).  8192 is about the largest picture browsers reliably
+# draw; past it a phone or an older laptop shows nothing.
+RTI_3D_SIZES = {
+    "email": ("For e-mail: under 50 MB", RTI_3D_RTI_MB, 4096, RTI_3D_MB, RTI_3D_TIERS),
+    "high": ("High: up to about 150 MB", 60.0, 6144, 150.0,
+             ((1_000_000, 6144, 92), (750_000, 4096, 92)) + RTI_3D_TIERS),
+    "highest": ("Highest: 8K, no size limit", None, 8192, None, ((2_000_000, 8192, 94),)),
+}
+
+
+def rti_3d_size(shared: dict) -> tuple:
+    return RTI_3D_SIZES.get(str(shared.get("rti3d_size", "email")), RTI_3D_SIZES["email"])
+
+
 def rti_3d_step(w: int, h: int, max_verts: int = RTI_3D_MAX_VERTS) -> int:
     """The grid step that keeps a *w* x *h* surface under *max_verts* vertices."""
     import math
@@ -676,6 +692,157 @@ def _page_literal(page: str) -> str:
     """*page* as a JavaScript string that is safe inside a <script>: every '<'
     escaped, so no '</script' or '<!--' in it can end or upset the element."""
     return json.dumps(page, ensure_ascii=False).replace("<", "\\u003c")
+
+
+# What to do when the pictures do not appear, written for someone who has never
+# heard of WebGL.  The same steps go in the viewer (a panel it opens by itself
+# when the browser cannot draw) and in the plain-text READ ME written beside it,
+# which opens without a browser when the browser is the trouble.
+RTI_3D_HELP_STEPS = (
+    ("Save the file first, then open it",
+     "If you opened it straight from an e-mail, OneDrive, Google Drive or Dropbox, the "
+     "preview there cannot show it. Save (download) the file to your computer, then "
+     "double-click it so it opens in your web browser."),
+    ("Give it a moment",
+     "It is a large file. On an older computer the pictures can take up to a minute to appear."),
+    ("Use Google Chrome, Safari or Microsoft Edge",
+     "Firefox and older browsers sometimes cannot show it. On a Mac, Safari is already "
+     "installed: right-click the file, choose Open With, then Safari."),
+    ("Chrome or Edge: turn on graphics acceleration",
+     "Chrome: click the three dots at the top right, then Settings, then System. Turn on "
+     "\"Use graphics acceleration when available\" and click Relaunch. "
+     "Edge: Settings, then System and performance, the same switch, then Restart. "
+     "Open the file again."),
+    ("Close other tabs and programs",
+     "The pictures need some of the computer's graphics memory. Close tabs and programs you "
+     "are not using, quit the browser completely, then open the file again."),
+    ("Update the browser and the computer",
+     "Old versions sometimes cannot draw it. Mac: Apple menu, then System Settings (or "
+     "Software Update). Windows: Settings, then Windows Update."),
+)
+RTI_3D_HELP_WHY = {
+    "none": "This web browser has its 3D drawing (called WebGL) switched off or "
+            "unavailable, so the pictures cannot appear.",
+    "draw": "This web browser could not draw the pictures.",
+    "small": "This computer's graphics cannot hold pictures this large in this browser.",
+    "lost": "The browser ran short of graphics memory and stopped drawing the pictures.",
+    "ask": "If the picture stays empty or black, one of these usually fixes it.",
+}
+# A 2 x 2 red picture: the check draws it and reads the colour back.
+_RTI_3D_PROBE_PNG = ("data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91Jpz"
+                     "AAAAEklEQVR4nGM8oaHBwMDAxAAGAA3qARx2dNdFAAAAAElFTkSuQmCC")
+_RTI_3D_NEED_TEX = 4096        # the largest picture either tab may carry
+
+
+def rti_3d_readme(obj_id: str, html_name: str) -> str:
+    """The plain-text READ ME that goes beside a Relight and 3D file: how to open
+    it and what to do when the pictures do not appear, in everyday words."""
+    import textwrap
+    obj = obj_id or "Object"
+    out = [f"{obj}: Relight and 3D viewer", "=" * 40, "",
+           f"The file \"{html_name}\" shows {obj} two ways:",
+           "  Relight   move a light across the surface to show its texture and marks",
+           "  3D model  turn the object round and zoom in", "",
+           "HOW TO OPEN IT",
+           "  1. Save the file to your computer (do not open it inside an e-mail",
+           "     or OneDrive / Google Drive preview).",
+           "  2. Double-click it. It opens in your web browser: no internet",
+           "     connection and nothing to install.",
+           "  3. Wait for the pictures. It is a large file, so give it up to a minute.", "",
+           "USING IT",
+           "  Relight:  move the mouse over the picture, or drag the dot on the",
+           "            round dome, to move the light. Scroll to zoom.",
+           "  3D model: drag to turn it, scroll to zoom.",
+           "  Press 1 or 2 on the keyboard to switch between the two.", "",
+           "IF THE BUTTONS SHOW BUT THE PICTURE IS EMPTY OR BLACK",
+           "  The web browser is not drawing the pictures. The file is fine; one of",
+           "  these usually fixes it. Try them in order.", ""]
+    for i, (head, text) in enumerate(RTI_3D_HELP_STEPS, 1):
+        out.append(f"  {i}. {head}")
+        out += textwrap.wrap(text, 66, initial_indent="     ", subsequent_indent="     ")
+        out.append("")
+    out += ["  Still nothing? Click \"Pictures not showing?\" at the top of the viewer:",
+            "  it says what the browser reported. Send that to whoever sent you the file.",
+            "", "Made with Helio.", ""]
+    return "\n".join(out)
+
+
+def _rti_3d_help_html() -> str:
+    import html as _html
+    steps = "".join(f"<li><b>{_html.escape(h)}</b><br>{_html.escape(t)}</li>"
+                    for h, t in RTI_3D_HELP_STEPS)
+    return (
+        '<div class="help" id="help" role="dialog" aria-modal="true" aria-labelledby="help-h" hidden>'
+        '<div class="card"><button class="x" id="help-x" aria-label="Close">×</button>'
+        '<h2 id="help-h">Pictures not showing?</h2>'
+        '<p class="why" id="help-why"></p>'
+        '<p>The file itself is fine. Try these in order:</p>'
+        f'<ol>{steps}</ol>'
+        '<p class="tech" id="help-tech"></p>'
+        '</div></div>')
+
+
+_RTI_3D_PROBE_JS = r"""
+var WHY=__WHY__;
+function helpOpen(k){
+  document.getElementById('help-why').textContent=WHY[k]||WHY.ask;
+  var g=window.HELIO_GL||{};
+  document.getElementById('help-tech').textContent='What the browser reported: '+
+    (k==='ask'?(g.result||'checking'):k)+(g.renderer?' · '+g.renderer:'')+
+    (g.max?' · largest picture '+g.max:'')+' · '+navigator.userAgent;
+  document.getElementById('help').hidden=false;
+  document.getElementById('help-x').focus();
+}
+function helpClose(){document.getElementById('help').hidden=true;}
+document.getElementById('help-btn').onclick=function(){helpOpen(window.HELIO_GL&&window.HELIO_GL.result!=='ok'?window.HELIO_GL.result:'ask');};
+document.getElementById('help-x').onclick=helpClose;
+document.getElementById('help').addEventListener('click',function(e){if(e.target===this)helpClose();});
+document.addEventListener('keydown',function(e){if(e.key==='Escape')helpClose();});
+/* Can this browser draw a picture with WebGL?  Upload a tiny red picture, draw
+   it, and read the colour back: the same path the viewers' pictures take. */
+(function(){
+  var g=window.HELIO_GL={result:'checking'};
+  function fail(k){g.result=k;document.getElementById('help-btn').classList.add('warn');helpOpen(k);}
+  var c=document.createElement('canvas');c.width=c.height=2;var gl=null;
+  try{gl=c.getContext('webgl',{preserveDrawingBuffer:true})||c.getContext('experimental-webgl',{preserveDrawingBuffer:true});}catch(e){}
+  if(!gl){fail('none');return;}
+  try{var d=gl.getExtension('WEBGL_debug_renderer_info');
+    g.renderer=d?gl.getParameter(d.UNMASKED_RENDERER_WEBGL):gl.getParameter(gl.RENDERER);}catch(e){}
+  g.max=gl.getParameter(gl.MAX_TEXTURE_SIZE);
+  if(g.max<__NEED__){fail('small');return;}
+  var img=new Image();
+  img.onerror=function(){fail('draw');};
+  img.onload=function(){try{
+    function sh(t,s){var o=gl.createShader(t);gl.shaderSource(o,s);gl.compileShader(o);return o;}
+    var p=gl.createProgram();
+    gl.attachShader(p,sh(gl.VERTEX_SHADER,'attribute vec2 a;varying vec2 v;void main(){v=a*.5+.5;gl_Position=vec4(a,0.,1.);}'));
+    gl.attachShader(p,sh(gl.FRAGMENT_SHADER,'precision mediump float;uniform sampler2D t;varying vec2 v;void main(){gl_FragColor=texture2D(t,v);}'));
+    gl.linkProgram(p);gl.useProgram(p);
+    var b=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,b);
+    gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,3,-1,-1,3]),gl.STATIC_DRAW);
+    var a=gl.getAttribLocation(p,'a');gl.enableVertexAttribArray(a);gl.vertexAttribPointer(a,2,gl.FLOAT,false,0,0);
+    var t=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,t);
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
+    gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,img);
+    gl.viewport(0,0,2,2);gl.drawArrays(gl.TRIANGLES,0,3);
+    var px=new Uint8Array(4);gl.readPixels(1,1,1,1,gl.RGBA,gl.UNSIGNED_BYTE,px);
+    if(px[0]>150&&px[1]<90&&px[2]<90){g.result='ok';}else{g.result='draw';fail('draw');}
+  }catch(e){fail('draw');}};
+  img.src='__PNG__';
+})();
+/* A viewer whose drawing stops (the graphics memory ran out) says so. */
+['f-rti','f-3d'].forEach(function(id){document.getElementById(id).addEventListener('load',function(){
+  try{this.contentWindow.document.querySelectorAll('canvas').forEach(function(cv){
+    cv.addEventListener('webglcontextlost',function(){window.HELIO_GL.result='lost';
+      document.getElementById('help-btn').classList.add('warn');helpOpen('lost');});});}catch(e){}});});
+"""
+
+
+def _rti_3d_probe_js() -> str:
+    return (_RTI_3D_PROBE_JS.replace("__WHY__", json.dumps(RTI_3D_HELP_WHY))
+            .replace("__NEED__", str(_RTI_3D_NEED_TEX)).replace("__PNG__", _RTI_3D_PROBE_PNG))
 
 
 def rti_3d_viewer(out: str, rti_page: str, model_page: str, obj_id: str) -> str:
@@ -714,6 +881,21 @@ iframe[hidden]{{display:block;visibility:hidden;pointer-events:none}}
   pointer-events:none}}
 .wait[hidden]{{display:none}}
 @media (max-width:600px){{.hint{{display:none}} h1{{max-width:50vw}}}}
+.helpbtn{{background:none;border:1px solid var(--line);color:var(--dim);font:inherit;font-size:12px;
+  padding:5px 10px;border-radius:6px;cursor:pointer;margin-left:auto}}
+.hint+.helpbtn{{margin-left:0}} .helpbtn:hover{{color:var(--fg)}}
+@media (max-width:600px){{.hint+.helpbtn{{margin-left:auto}}}}
+.helpbtn.warn{{color:#111214;background:var(--on);border-color:var(--on)}}
+.help{{position:fixed;inset:0;z-index:10;background:rgba(0,0,0,.6);display:flex;align-items:center;
+  justify-content:center;padding:16px}}
+.help[hidden]{{display:none}}
+.help .card{{position:relative;background:var(--bar);border:1px solid var(--line);border-radius:12px;
+  max-width:620px;max-height:100%;overflow:auto;padding:22px 26px;font-size:15px;line-height:1.5}}
+.help h2{{margin:0 0 8px;font-size:20px}} .help .why{{color:var(--on);margin:0 0 10px}}
+.help ol{{padding-left:22px}} .help li{{margin:0 0 12px}}
+.help .tech{{color:var(--dim);font-size:11px;word-break:break-word;margin:6px 0 0}}
+.help .x{{position:absolute;top:8px;right:10px;background:none;border:0;color:var(--dim);font-size:26px;
+  cursor:pointer;line-height:1}}
 </style></head>
 <body>
 <header>
@@ -723,7 +905,9 @@ iframe[hidden]{{display:block;visibility:hidden;pointer-events:none}}
     <button role="tab" id="t-3d" aria-selected="false" aria-controls="f-3d">3D model</button>
   </nav>
   <span class="hint" id="hint">Move the light with the mouse · press 1 or 2 to switch</span>
+  <button class="helpbtn" id="help-btn">Pictures not showing?</button>
 </header>
+{_rti_3d_help_html()}
 <main>
   <iframe id="f-rti" title="Relightable image (RTI)" allow="fullscreen"></iframe>
   <iframe id="f-3d" title="3D model" allow="fullscreen" hidden></iframe>
@@ -759,6 +943,7 @@ document.addEventListener('keydown',key);
   try{{this.contentWindow.document.addEventListener('keydown',key);}}catch(e){{}}}});}});
 show('rti');
 </script>
+<script>{_rti_3d_probe_js()}</script>
 <!-- Helio: Relight and 3D, {mb:.1f} MB of viewers -->
 </body></html>
 """

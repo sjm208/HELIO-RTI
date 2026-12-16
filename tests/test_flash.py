@@ -462,7 +462,7 @@ def main():
     from helio.application.process_tools import overall_score
     check("the score: sure, well-lit and flat is 100; doubtful, bunched and tilted is weak",
           overall_score(0.8, 2.5, 1.5, [("g", 0.5)])["score"] == 100
-          and overall_score(6, 20, 7, [("g", 12)])["word"] == "Weak"
+          and overall_score(6, 20, 7, [("g", 12)])["word"] == "Low agreement"
           and [n for n, _p, _o in overall_score(3, 9, 2)["parts"]] == ["Sureness", "Lights"])
     w.registry.trigger("process.run")
     t = time.time()

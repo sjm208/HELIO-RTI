@@ -360,7 +360,51 @@ def reference_leans(r) -> list[tuple[str, float]]:
     return out
 
 
-SCORE_WORDS = ((80, "Very good"), (65, "Good"), (50, "Fair"), (0, "Weak"))
+# "Low agreement", not "Weak": the score is how far the photographs agree with a perfectly
+# matte, evenly lit surface.  Shiny or tooled objects score low and still give fine reliefs,
+# and "Weak" read as "you did something wrong" (plain_verdict says what it does mean).
+SCORE_WORDS = ((80, "Very good"), (65, "Good"), (50, "Fair"), (0, "Low agreement"))
+
+
+def plain_verdict(sc: dict, n_frames: int | None = None) -> str:
+    """The score in plain words, for someone who is not a specialist: what a low
+    score is usually caused by on this solve (its lowest part), that it is not a
+    mistake, and whether the solve is fit to look at and fit to measure with.
+
+    *sc* as overall_score returns it; *n_frames* the photographs solved."""
+    parts = {n: (p, o) for n, p, o in sc.get("parts", [])}
+    score = int(sc.get("score", 0))
+
+    def low(name):
+        p, o = parts.get(name, (None, None))
+        return p is not None and p / o < 0.5
+    causes = []
+    if low("Sureness"):
+        few = (f" With only {n_frames} photographs, one shiny or shadowed frame is enough to cause it; "
+               f"more photographs help most." if n_frames and n_frames < 16 else "")
+        causes.append("The photographs disagree in places about which way the surface faces. Shiny "
+                      "leather, gilding, varnish and deep tooling do this, because the maths "
+                      "expects a dull, chalky surface." + few)
+    if low("Depth"):
+        causes.append("The height map bends at sudden steps, such as the edges of a book standing "
+                      "on the table, which surface directions alone cannot describe.")
+    if low("Lights"):
+        causes.append("The lamps were bunched together or all at one height.")
+    if low("Flatness"):
+        causes.append("The grey patch or flat area you marked comes out tilted, a sign of uneven "
+                      "light.")
+    if score >= 65:
+        head = "A sound solve."
+    elif causes:
+        head = ("Why it is low: " + " ".join(causes) + " This is usual for such objects and "
+                "is not a mistake in how you worked.")
+    else:
+        head = "Some parts of the check scored low; the yellow areas of the map show where."
+    view = "For looking at and reading the surface: judge by the pictures; if the relief looks right, it is."
+    measure = ("For exact heights and angles: good enough once Measure › Accuracy check confirms it."
+               if score >= 65 else
+               "For exact heights and angles: run Measure › Accuracy check before quoting any.")
+    return f"{head}\n{view}\n{measure}"
 
 
 DEPTH_FULL, DEPTH_NONE = 4.0, 20.0     # degrees: the depth's slopes against the normals

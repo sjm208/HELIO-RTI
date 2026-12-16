@@ -191,6 +191,9 @@ TIPS: dict[str, str] = {
     "view.histogram": "The picture's histogram: brightness and clipping.",
     "view.snapshot": "Save a picture of the view: the image at full resolution, the 3D relief "
                      "up to 8K, or both as the centre shows them.  S in the image.",
+    "view.add_to_publication": "Put what you are looking at on the publication sheet in one step: "
+                               "the 3D relief as it is turned and lit now, the high-detail 3D "
+                               "window, or the 2D view. Change the view and add again for several.",
     "view.export_loupe": "Save the loupe's region at the photographs' full resolution.",
     "view.mode:image": "The relit picture in the centre.",
     "view.mode:3d": "The 3D relief in the centre: turn it, light it, section it.",

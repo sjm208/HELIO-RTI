@@ -319,7 +319,10 @@ def auto_detect_sphere(
     from helio.core.sphere import Sphere, calibrate
 
     IMG_EXT = ('.jpg', '.jpeg', '.tif', '.tiff', '.png', '.bmp')
-    paths = [p for p in img_paths if p.lower().endswith(IMG_EXT)]
+    from helio.io.raw_loader import is_raw
+    # RAW frames too (read_frame decodes them): before, a folder of RAWs (Sony .ARW,
+    # Phase One .IIQ ...) was never searched, so Batch found no ball in it.
+    paths = [p for p in img_paths if p.lower().endswith(IMG_EXT) or is_raw(p)]
     if len(paths) < 3:
         return None
     if roi is not None:

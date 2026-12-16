@@ -43,9 +43,29 @@ class CalibrationRequired(Exception):
 
 
 class TooFewImages(Exception):
-    def __init__(self, n: int):
-        super().__init__(f"Need at least 3 valid images; {n} could be read.")
-        self.n = n
+    """Fewer than three photographs could be read.  *unread* {path: why} says
+    which were not and why, so the message names the cause (memory, a moved
+    file) rather than only asking for more photographs."""
+
+    def __init__(self, n: int, unread: dict | None = None, total: int | None = None):
+        self.n, self.unread = n, dict(unread or {})
+        total = total if total is not None else n + len(self.unread)
+        if not self.unread:
+            msg = f"Need at least 3 valid images; {n} could be read."
+        else:
+            whys = sorted(set(self.unread.values()))
+            msg = (f"Only {n} of the {total} photographs could be read this time, and the solve "
+                   f"needs at least 3. The photographs are still listed; they could not be "
+                   f"opened just now.\n\nWhy: " + "; ".join(whys))
+            if any("memory" in w for w in whys):
+                msg += ("\n\nWhat to do: close the 3D and Relight windows, or set Working size to "
+                        "a smaller size, then Process again. Saving and reopening the session "
+                        "also frees the memory.")
+            else:
+                msg += ("\n\nWhat to do: check the photographs are where they were (an external "
+                        "drive still connected, the folder not moved or renamed), then Process "
+                        "again.")
+        super().__init__(msg)
 
 
 def image_pool(max_workers=None):
@@ -510,14 +530,65 @@ def _load_scaled(paths, progress, scale: float = 1.0, box=None):
         if rgb is not None:
             sizes[i] = (rgb.shape[1], rgb.shape[0])
         return _reduce(cut(rgb), scale), _reduce(cut(grey), scale)
+
+    def tried(i, p):
+        try:
+            return one(i, p)
+        except MemoryError:
+            return None, None                        # read again below, one at a time
     with image_pool() as ex:
-        futures = {ex.submit(one, i, p): i for i, p in enumerate(paths)}
+        futures = {ex.submit(tried, i, p): i for i, p in enumerate(paths)}
         for fi, fut in enumerate(as_completed(futures)):
             res_map[futures[fut]] = fut.result()
             done = fi + 1
             progress(None, done / n * 0.18, f"Loading images  {done}/{n}")
-    frames = [(*res_map[i], is_raw(paths[i])) for i in range(n)]
+    # A frame that failed among several read at once is read again on its own:
+    # big RAW files decoded side by side, with a solve and its 3D views already
+    # in memory, can run the machine short where one at a time does not.
+    missing = [i for i in range(n) if res_map[i][0] is None]
+    unread = {}
+    if missing:
+        gc.collect()
+        progress(None, 0.18, f"Reading {len(missing)} photograph{'s' if len(missing) > 1 else ''} "
+                             f"again, one at a time")
+        for i in missing:
+            try:
+                res_map[i] = one(i, paths[i])
+            except Exception:                         # noqa: BLE001 - reported below
+                res_map[i] = (None, None)
+            if res_map[i][0] is None:
+                unread[paths[i]] = why_unreadable(paths[i])
+    frames = _Frames((*res_map[i], is_raw(paths[i])) for i in range(n))
+    frames.unread = unread
     return frames, (sizes[min(sizes)] if sizes else None)
+
+
+class _Frames(list):
+    """The frames _load_scaled read, with *unread* {path: why} for those it could not."""
+    unread: dict = {}
+
+
+def why_unreadable(path: str) -> str:
+    """In plain words, why *path* could not be read just now."""
+    if not os.path.exists(path):
+        return "a photograph is no longer where it was (moved, renamed, or its drive disconnected)"
+    if not os.access(path, os.R_OK):
+        return "a photograph cannot be opened (no permission to read it)"
+    try:
+        from helio.io.raw_loader import is_raw, read_raw_linear
+        if is_raw(path):
+            read_raw_linear(path)
+        else:
+            if cv2.imread(path, cv2.IMREAD_REDUCED_GRAYSCALE_8) is None:
+                return "a photograph's file could not be decoded"
+    except MemoryError:
+        return "the computer ran short of memory while reading the photographs"
+    except Exception as e:                           # noqa: BLE001 - the reason is the answer
+        t = str(e) or type(e).__name__
+        if "memory" in t.lower() or "alloc" in t.lower():
+            return "the computer ran short of memory while reading the photographs"
+        return f"a photograph's file could not be decoded ({t})"
+    return "the computer ran short of memory while reading the photographs"
 
 
 def _reflectance(ps, req, raw_frames, stack, L, normals, median_rgb):
@@ -1106,19 +1177,37 @@ def _solve(req, progress, check, ps, prof, ptm_only=False, auto_tone=False):
             _announce(early, progress)
         res, read_size = _load_scaled(list(req.paths), progress, work_scale, load_box)
         full_size = read_size or full_size
+    unread = dict(getattr(res, "unread", {}) or {})     # before undistorting makes a new list
     lens_note = None
     if ps.lens_calibration and full_size is not None:
         res, lens_note = _undistort_frames(res, ps.lens_calibration, full_size, work_scale, load_box,
                                            progress)
-    rgbs, greys, raw_frames = [], [], []
-    for r, g, raw in res:
+    rgbs, greys, raw_frames, kept = [], [], [], []
+    for i, (r, g, raw) in enumerate(res):
         if r is not None:
             rgbs.append(r)
             greys.append(g)
             raw_frames.append(raw)
+            kept.append(i)
+    n_read = len(res)
     del res
     if len(greys) < 3:
-        raise TooFewImages(len(greys))
+        raise TooFewImages(len(greys), unread, len(greys) + len(unread))
+    if len(kept) < n_read:                               # each light stays with its own photograph
+        import dataclasses
+        cut = {}
+        for name in ("lights", "light_positions"):
+            v = getattr(req, name, None)
+            if v is not None and len(v) == n_read:
+                cut[name] = np.asarray(v)[kept]
+        if req.paths and len(req.paths) == n_read:
+            cut["paths"] = [req.paths[i] for i in kept]
+        req = dataclasses.replace(req, **cut)
+    if unread:
+        progress(None, 0.18, f"{len(unread)} photograph{'s' if len(unread) > 1 else ''} could not be "
+                             f"read and {'were' if len(unread) > 1 else 'was'} left out: "
+                             + "; ".join(sorted(set(unread.values()))))
+
     # One grey stack: it was also kept as a list of frames and copied from
     # that into a second array, 5.9 GB more on a 32-frame, 46-megapixel capture.
     n_frames = len(greys)
