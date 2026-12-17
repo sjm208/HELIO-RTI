@@ -16,6 +16,7 @@ rather than the mechanism, so it keeps holding if the libraries are later
 updated, re-vendored, or replaced.
 """
 import os, re, sys, tempfile
+import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 os.chdir(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -82,8 +83,9 @@ check("the vendored libraries are present and plausible", _vendor_assets_present
 
 
 def _missing_assets_raise():
-    # A bundled asset that goes missing silently is found late, by a user. A
-    # viewer without three.js is a white rectangle, so it must raise instead.
+    # The failure mode worth designing against: help_images once shipped absent
+    # and produced a help page of blank gaps with nothing erroring. A viewer
+    # without three.js is a white rectangle, so it must raise instead.
     real = vendor_assets._HERE
     try:
         vendor_assets._HERE = tempfile.mkdtemp()

@@ -604,6 +604,27 @@ class ProcessWorkspace:
         sec.add(self.nf_note)
         vl.addWidget(sec)
 
+        # Relight (PTM, HSH): from the photographs, or their gaps filled with a virtual dome.
+        sec = Section("Relight (PTM, HSH)", "p_relight", store, open_=False,
+                      tip="RTI relighting fits each pixel to the lights: PTM wants about 12 "
+                          "photographs, HSH about 20, at more than one height. With fewer, or all "
+                          "at one height, Helio fills the gaps with a virtual dome lit from the "
+                          "surface's shape.")
+        sec.add(label("Virtual dome", "secondary"))
+        self.relight_dome = Segmented(
+            [("auto", "Automatic"), ("always", "Always"), ("never", "Never")], {
+                "auto": "Only where the lights are too few or too alike for PTM or HSH: the "
+                        "photometric-stereo surface, lit from about sixty virtual lamps, fills "
+                        "the gaps; near a real lamp its own shadows and reflections are kept.",
+                "always": "Fill with the virtual dome whatever the lights.",
+                "never": "Fit the photographs alone, steadied where they are too few. HSH "
+                         "exports need nine photographs."})
+        self.relight_dome.chosen.connect(lambda k: self.project.update_settings(relight_dome=k))
+        sec.add(self.relight_dome)
+        self.relight_note = label("", "caption", wrap=True)
+        sec.add(self.relight_note)
+        vl.addWidget(sec)
+
         # Gold and metal: a robust solver only where the surface shines.
         sec = Section("Gold and metal", "p_metal", store, open_=False,
                       tip="Gilding, clasps and metal point throw ordinary least squares off; "
@@ -1129,6 +1150,26 @@ class ProcessWorkspace:
         self.ready_note.setText(readiness_text(items))
         self.ready_note.setToolTip(readiness_text(items, details=True))
 
+    @staticmethod
+    def _relight_note(p, s) -> str:
+        """What the relight will be made from, with these lights; and, once solved, how well it predicts."""
+        from helio.core.relight_model import summary
+        r = getattr(p, "result", None)
+        info = getattr(r, "relight", None) if r is not None else None
+        if info and info.get("setting") == getattr(s, "relight_dome", "auto"):
+            txt = info.get("text", "")
+            if info.get("loo_hsh") is not None:
+                txt += (f" Each photograph predicted from the others: within {info['loo_ptm']:.1f} (PTM) "
+                        f"and {info['loo_hsh']:.1f} (HSH) of 255 on average.")
+            return txt
+        try:
+            L = p.solve_lights() if p.lights_ready() else None
+        except Exception:                            # noqa: BLE001 - only a note
+            L = None
+        if L is None or not len(L):
+            return "Find the lights first: the note says then what the relight is made from."
+        return summary(L, getattr(s, "relight_dome", "auto"))["text"]
+
     def refresh(self):
         p, s = self.project, self.project.settings
         running = p.busy in ("solve", "tool")
@@ -1147,6 +1188,8 @@ class ProcessWorkspace:
         self.work.setCurrentIndex(i)
         self.work.blockSignals(False)
         self.work_note.setText(self._work_note(s))
+        self.relight_dome.set_current(getattr(s, "relight_dome", "auto"))
+        self.relight_note.setText(self._relight_note(p, s))
         for key, c in self.chk.items():
             c.blockSignals(True)
             c.setChecked(bool(getattr(s, key)))

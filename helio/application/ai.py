@@ -27,7 +27,6 @@ import json
 import os
 import re
 import urllib.error
-import urllib.parse
 import urllib.request
 from typing import Callable
 
@@ -91,32 +90,15 @@ def _ssl_context():
         return ssl.create_default_context()
 
 
-def _http_only(context=None):
-    """An opener that speaks http and https and nothing else: no file://,
-    ftp:// or data: handler exists in it, so no address can reach them."""
-    od = urllib.request.OpenerDirector()
-    for handler in (urllib.request.ProxyHandler(), urllib.request.HTTPHandler(),
-                    urllib.request.HTTPSHandler(context=context),
-                    urllib.request.HTTPDefaultErrorHandler(), urllib.request.HTTPRedirectHandler(),
-                    urllib.request.HTTPErrorProcessor()):
-        od.add_handler(handler)
-    return od
-
-
 def _open(req, timeout, opener):
     """Open *req*; certificate failures stop with the fix, never a retry
     without verification (KD-048)."""
     try:
         if opener is not None:
             return opener(req, timeout)
-        parts = urllib.parse.urlsplit(req.full_url)
-        host = (parts.hostname or "").lower()
-        if parts.scheme == "https":
-            return _http_only(_ssl_context()).open(req, timeout=timeout)
-        if parts.scheme == "http" and host in ("localhost", "127.0.0.1", "::1"):
-            return _http_only().open(req, timeout=timeout)      # a model on this computer
-        raise RuntimeError(f"Not connecting to {req.full_url}: use an https:// address, or "
-                           "http://localhost for a model running on this computer.")
+        if req.full_url.startswith("http://localhost"):
+            return urllib.request.urlopen(req, timeout=timeout)
+        return urllib.request.urlopen(req, timeout=timeout, context=_ssl_context())
     except urllib.error.HTTPError as exc:
         body = ""
         try:

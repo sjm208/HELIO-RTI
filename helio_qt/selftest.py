@@ -66,6 +66,7 @@ def run(out_dir: str = "") -> int:
         import matplotlib
         import numpy
         import PIL
+        import qrcode
         import scipy
         import skimage
         import tifffile
@@ -119,6 +120,32 @@ def run(out_dir: str = "") -> int:
         n = len(read_bytes("three.min.js")) + len(read_bytes("openseadragon.min.js"))
         return f"{n // 1024} KB from {vendor_dir()}"
     step("vendored viewer libraries are in the bundle", vendored)
+
+    def text_reader():
+        # The batch's right way up: the bundled Tesseract (when the build had it, or
+        # HELIO_REQUIRE_TESSERACT=1 says it must) reads a turned page of writing.
+        import cv2
+        import numpy as np
+        from helio.application import upright as U
+        t = U.find_tesseract()
+        bundled = t is not None and any(os.path.dirname(t[0]) == os.path.normpath(d)
+                                        for d in U._bundled_dirs())
+        if getattr(sys, "frozen", False) and not bundled:
+            if os.environ.get("HELIO_REQUIRE_TESSERACT") == "1":
+                raise RuntimeError("Tesseract is not in this build (it was installed, but not bundled)")
+            return "not in this build (the right-way-up option is greyed out)"
+        if not U.available():
+            raise RuntimeError(f"Tesseract at {t} cannot run or has no orientation model")
+        page = np.full((1400, 1000), 235, np.uint8)
+        words = ["The quick brown fox jumps over", "the lazy dog. Pack my box with",
+                 "five dozen liquor jugs, and then", "sphinx of black quartz, judge"]
+        for i, line in enumerate(words * 4):
+            cv2.putText(page, line, (40, 80 + i * 70), cv2.FONT_HERSHEY_COMPLEX, 1.1, 40, 2, cv2.LINE_AA)
+        got = U.decide(np.ascontiguousarray(np.rot90(page, 1)))
+        if got.turn_cw != 90:
+            raise RuntimeError(f"a page turned a quarter anticlockwise read as {got.turn_cw} ({got.note})")
+        return f"{t[0]}: {got.note}"
+    step("text reader (Tesseract) reads which way up a page stands", text_reader)
 
     import numpy as np
     from PySide6.QtWidgets import QApplication

@@ -543,7 +543,8 @@ def light_cube(paths, out: str, *, want_shape, crop=None, shifts=None, mm_per_px
             if im is not None:
                 im = np.round(np.clip(im * 257.0, 0, 65535)).astype(np.uint16)
         else:
-            im = cv2.imread(pth, cv2.IMREAD_GRAYSCALE | cv2.IMREAD_ANYDEPTH)
+            from helio.io.frame_turn import apply as _turned
+            im = _turned(pth, cv2.imread(pth, cv2.IMREAD_GRAYSCALE | cv2.IMREAD_ANYDEPTH))
         if im is None:
             raise ValueError(f"could not read {os.path.basename(pth)}")
         greys.append(im)

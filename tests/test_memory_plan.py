@@ -72,6 +72,7 @@ def main():
 
     print("In a solve")
     import tempfile
+    import numpy as np
     from tools import make_golden as G
     from helio.application.pipeline import SolveRequest, solve
     from helio.core import parallel

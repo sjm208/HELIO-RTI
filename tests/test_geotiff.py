@@ -37,6 +37,7 @@ def read_tfw(path):
 
 def run_suite(with_rasterio):
     import helio.io.exporters as ex
+    import helio.config
 
     label = "rasterio" if with_rasterio else "cv2 fallback"
     ex.HAS_RASTERIO = with_rasterio

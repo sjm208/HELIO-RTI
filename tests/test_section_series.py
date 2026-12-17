@@ -10,6 +10,7 @@
 
     python tests/test_section_series.py
 """
+import math
 import os
 import re
 import sys

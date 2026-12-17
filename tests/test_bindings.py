@@ -49,7 +49,7 @@ def main():
     books = folders() if os.path.isdir(DRIVE) else []
     if not books:
         print(f"  (no captures at {DRIVE}; skipped)")
-        print("Results: 0 passed, 0 failed out of 0 tests")
+        print(f"Results: 0 passed, 0 failed out of 0 tests")
         return 0
     from helio.core.processing import detect_sphere_candidates
     from helio.core.sphere import Sphere, calibrate, image_size, with_second_ball

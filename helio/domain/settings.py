@@ -20,6 +20,7 @@ from dataclasses import asdict, dataclass, fields
 
 # One list of each, in dropdown order: helio.domain.registry (it had drifted: this copy
 # lacked the two depth methods added on 2026-10-07, so the full check never ran them).
+from helio.domain.registry import DEPTH_METHODS as DEPTH_INTEGRATORS  # noqa: E402
 from helio.domain.registry import NORMAL_SOLVERS  # noqa: E402,F401
 LEGACY_NORMAL_ALIASES = {"PyTorch Deep PS": "Uncalibrated PCA",
                          # renamed 2026-11: it weights mid-tones; it is not a metal solver
@@ -106,6 +107,11 @@ class ProcessingSettings:
     # dome radius with a scale, else 1.5 image-widths; "radius" the dome
     # radius above with the measured scale.
     near_field_distance: str = "photos"
+    # The relight (PTM, HSH) where the lights are too few or too alike for it:
+    # "auto" fills the gaps with a virtual dome lit from the surface's shape
+    # (helio.core.relight_model), "always" does so whatever the lights, "never"
+    # fits the photographs alone (steadied, as before 2026-12-17 for HSH).
+    relight_dome: str = "auto"
     near_field_from: str = "ball"       # "ball": the dome centred where the lights were measured;
                                         # "centre": on the picture's middle (as before 2026-10-20)
     sfs_refine: bool = False

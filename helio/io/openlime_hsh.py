@@ -183,14 +183,46 @@ def scale_bias(mins: np.ndarray, maxs: np.ndarray) -> tuple[list, list]:
             [round(float(-m / s), 6) for m, s in zip(mins, span)])
 
 
+def _dome_fit(read: Callable[[int], np.ndarray], lights: np.ndarray, normals: np.ndarray,
+              rows: slice, progress=None, frac=(0.0, 1.0), check=None) -> np.ndarray:
+    """(9, rows, w, 3) coefficients over *rows*, the gaps between the lights filled
+    with a virtual dome from *normals* (helio.core.relight_model)."""
+    from helio.core import relight_model as RM
+    frames = []
+    for k in range(len(lights)):
+        if check is not None:
+            check()
+        frames.append(np.asarray(read(k))[rows])
+        if progress:
+            progress("Fitting HSH with a virtual dome…", frac[0] + (frac[1] - frac[0]) * 0.6 * (k + 1) / len(lights))
+    I = np.stack(frames).astype(np.float32)                    # (K, r, w, 3)
+    del frames
+    K, r, w_ = I.shape[:3]
+    N = np.asarray(normals[rows], np.float32).reshape(-1, 3)
+    c, _used = RM.fit(I.reshape(K, r * w_, 3), lights, N, hsh_weights, 0, setting="always")
+    return c.reshape(9, r, w_, 3)
+
+
+def _unit_normals(normals, h: int, w: int) -> np.ndarray:
+    n = np.nan_to_num(np.asarray(normals, np.float32)[..., :3])
+    if n.shape[:2] != (h, w):
+        n = cv2.resize(n, (w, h), interpolation=cv2.INTER_AREA if n.shape[1] > w else cv2.INTER_LINEAR)
+    return n / np.maximum(np.linalg.norm(n, axis=2, keepdims=True), 1e-8)
+
+
 def fit_quantised(read: Callable[[int], np.ndarray], lights: np.ndarray, h: int, w: int,
-                  budget: int | None = None, progress=None, check=None):
+                  budget: int | None = None, progress=None, check=None, *, normals=None,
+                  dome: bool = False):
     """Fit and quantise.  Returns (planes uint8 (9, h, w, 3), mins, maxs).
 
     One pass over the photographs when the float coefficients fit in
     *budget* bytes; otherwise a sampling pass for the ranges and then the
-    image in bands, each band reading the photographs again.
+    image in bands, each band reading the photographs again.  With *dome*
+    (and *normals*), the lights' gaps are filled with a virtual dome.
     """
+    if dome and normals is not None:
+        return _fit_quantised_dome(read, lights, h, w, budget, progress, check,
+                                   _unit_normals(normals, h, w))
     P = projector(lights)
     need = 9 * h * w * 3 * 4 + 2 * h * w * 3 * 4
     if budget is None:
@@ -213,6 +245,32 @@ def fit_quantised(read: Callable[[int], np.ndarray], lights: np.ndarray, h: int,
         f0 = 0.15 + 0.7 * i / len(starts)
         acc = _accumulate(read, P, slice(y0, y1), progress,
                           (f0, f0 + 0.7 / len(starts)), check)
+        _quantise(acc, mins, maxs, planes[:, y0:y1])
+        del acc
+    return planes, mins, maxs
+
+
+def _fit_quantised_dome(read, lights, h, w, budget, progress, check, N):
+    if budget is None:
+        from helio.utils.memory_plan import system_memory
+        budget = int(system_memory()[1] * 0.5)
+    planes = np.empty((9, h, w, 3), np.uint8)
+    per_row = w * 3 * 4 * (len(lights) + 9 + 2)
+    band = max(16, min(h, int(budget // max(1, per_row))))
+    if band >= h:
+        acc = _dome_fit(read, lights, N, slice(0, h), progress, (0.0, 0.85), check)
+        mins, maxs = _ranges(acc)
+        _quantise(acc, mins, maxs, planes)
+        return planes, mins, maxs
+    step = max(1, int(math.ceil(h * w / 2_000_000)))
+    sample = _dome_fit(read, lights, N, slice(0, h, step), progress, (0.0, 0.15), check)
+    mins, maxs = _ranges(sample)
+    del sample
+    starts = list(range(0, h, band))
+    for i, y0 in enumerate(starts):
+        y1 = min(h, y0 + band)
+        f0 = 0.15 + 0.7 * i / len(starts)
+        acc = _dome_fit(read, lights, N, slice(y0, y1), progress, (f0, f0 + 0.7 / len(starts)), check)
         _quantise(acc, mins, maxs, planes[:, y0:y1])
         del acc
     return planes, mins, maxs
@@ -336,7 +394,7 @@ def normals_rgb(normals: np.ndarray, h: int, w: int) -> np.ndarray:
 def export(out_dir: str, read: Callable[[int], np.ndarray], lights: np.ndarray, h: int, w: int,
            *, normals: np.ndarray | None = None, layout: str = "tarzoom", quality: int = 95,
            pixel_mm: float | None = None, title: str = "", progress=None, check=None,
-           budget: int | None = None) -> dict:
+           budget: int | None = None, relight_dome: str = "auto") -> dict:
     """Write info.json, plane_0..8 and normals in *layout*, a viewer and a read-me.
 
     *read(k)* returns photograph k as (h, w, 3) uint8 sRGB, matching *lights[k]*.
@@ -345,7 +403,12 @@ def export(out_dir: str, read: Callable[[int], np.ndarray], lights: np.ndarray, 
         raise ValueError(f"layout must be one of {LAYOUTS}")
     os.makedirs(out_dir, exist_ok=True)
     lights = np.asarray(lights, np.float64)[:, :3]
-    planes, mins, maxs = fit_quantised(read, lights, h, w, budget, progress, check)
+    from helio.core import relight_model as RM
+    dome = normals is not None and RM.needs_dome(lights, RM.HSH_TERMS, relight_dome)
+    relight = RM.summary(lights, relight_dome)
+    relight["hsh_dome"] = bool(dome)
+    planes, mins, maxs = fit_quantised(read, lights, h, w, budget, progress, check,
+                                       normals=normals, dome=dome)
     files = []
     for k in range(9):
         if progress:
@@ -367,7 +430,8 @@ def export(out_dir: str, read: Callable[[int], np.ndarray], lights: np.ndarray, 
         json.dump(info, f, indent=1)
     files.append(p)
     for name, text in (("index.html", viewer_html(layout, normals is not None, title)),
-                       ("README.txt", readme(layout, normals is not None, w, h, len(lights))),
+                       ("README.txt", readme(layout, normals is not None, w, h, len(lights))
+                        + relight_note(relight)),
                        ("serve.py", SERVE_PY),
                        ("Open viewer.command", OPEN_COMMAND),
                        ("Open viewer.bat", OPEN_BAT)):
@@ -375,11 +439,11 @@ def export(out_dir: str, read: Callable[[int], np.ndarray], lights: np.ndarray, 
         with open(q, "w", encoding="utf-8", newline="\r\n" if name.endswith(".bat") else "\n") as f:
             f.write(text)
         if name.endswith(".command"):
-            os.chmod(q, 0o744)    # double-clickable in the Finder; executable for its owner only
+            os.chmod(q, 0o755)                 # double-clickable in the Finder
         files.append(q)
     if progress:
         progress("Done", 1.0)
-    return {"dir": out_dir, "files": files, "info": info}
+    return {"dir": out_dir, "files": files, "info": info, "relight": relight}
 
 
 OPENLIME = "https://cdn.jsdelivr.net/npm/openlime@1.2.6/dist"
@@ -476,7 +540,7 @@ pause
 """
 
 
-def viewer_html(layout: str, has_normals: bool, title: str = "", maps=(), brdf=None) -> str:
+def viewer_html(layout: str, has_normals: bool, title: str = "", maps=(), brdf=None, only=None) -> str:
     """OpenLIME's own RTI layer on this folder, light mode, and a Views menu:
     the relit RTI, the normals plane when there is one, and *maps* - dicts
     with ``id``, ``label``, ``url`` (a .tzi or .jpg, relative), ``layout``
@@ -492,11 +556,14 @@ def viewer_html(layout: str, has_normals: bool, title: str = "", maps=(), brdf=N
     *brdf* (keys kd, normals and optionally ks, gloss: urls; layout; z) adds
     relightable views on OpenLIME's BRDF layer, under the RTI's light control:
     the shine (a highlight whose strength is the specular map, 0..1, and whose
-    sharpness is the gloss map, 0..1: Blinn-Phong exponent 15..150) over a
-    faint shape, and the shape in clay (cos^4 of the light's angle, so tooling
+    sharpness is the gloss map, 0..1: Blinn-Phong exponent 12..110) over a
+    dim shape, rolled off towards white rather than clipped and shown through
+    a gentle curve, so a glossy binding gleams without burning out, and the shape in clay (cos^4 of the light's angle, so tooling
     and creases read as under a raking light).  Both replace the shader's own
     mode code: OpenLIME 1.2.6's specular mode is a broad Ward lobe that reads
-    as dull shading, and its gamma and pi handling leave everything dark or flat."""
+    as dull shading, and its gamma and pi handling leave everything dark or flat.
+
+    *only*, a set of view ids, keeps just those beside the relight (always there); None keeps all."""
     t = (title or "RTI").replace("&", "&amp;").replace("<", "&lt;")
     views = [dict(id="RTI", label="Relight (RTI)", url="info.json", layout=layout, z=1.0, rti=True)]
     if has_normals:
@@ -512,6 +579,8 @@ def viewer_html(layout: str, has_normals: bool, title: str = "", maps=(), brdf=N
             views.append(dict(id=vid, label=label, brdf=ch, mode=mode, layout=brdf.get("layout", layout),
                               z=float(brdf.get("z", 1.0))))
     views += [dict(m) for m in maps]
+    if only is not None:
+        views = [v for v in views if v.get("rti") or v["id"] in only]
     js_views = json.dumps([{k: v for k, v in m.items()} for m in views])
     return f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
@@ -547,9 +616,11 @@ const lime = new OpenLIME.Viewer('#viewer', {{ background: 'black' }});
 const VIEWS = {js_views};
 const BRDF_CODE = {{
   specular: `float nh = max(dot(N, H), 0.0);
-    float ex = mix(15.0, 150.0, clamp(gloss, 0.0, 1.0));
-    float hl = pow(nh, ex) * (ex + 8.0) / 25.0;
-    vec3 linearColor = vec3(clamp(2.0 * ks.x * hl * NdotL + 0.05 * NdotL, 0.0, 1.0));
+    float ex = mix(12.0, 110.0, clamp(gloss, 0.0, 1.0));
+    float hl = pow(nh, ex) * (ex + 8.0) / 60.0;
+    float v = 0.07 * NdotL + 0.003 + 2.0 * ks.x * hl * NdotL;
+    v = v * (1.0 + v / 9.0) / (1.0 + v);
+    vec3 linearColor = vec3(pow(clamp(v, 0.0, 1.0), 1.0 / 1.6));
     applyGamma = false;`,
   monochrome: `vec3 linearColor = vec3(0.88 * pow(NdotL, 4.0) + 0.03);
     applyGamma = false;`
@@ -575,6 +646,15 @@ OpenLIME.Skin.setUrl('{OPENLIME}/skin/skin.svg');
 // the list (see above), and the panel is called Views.
 const ui = new OpenLIME.UIBasic(lime, {{ skin: '{OPENLIME}/skin/skin.svg', showLightDirections: true }});
 ui.actions.light.active = true;
+// OpenLIME gives every relightable view one light control, and its setLayer switches that control
+// on for the chosen view and then off again for each later one: the light would drag only on the
+// last of them until the bulb was pressed twice.  Switch it on again for the view now shown.
+const limeSetLayer = ui.setLayer.bind(ui);
+ui.setLayer = function (l) {{
+  limeSetLayer(l);
+  for (const x of Object.values(lime.canvas.layers))
+    if (x.visible) for (const c of x.controllers) if (c.control == 'light') c.active = ui.lightActive;
+}};
 ui.actions.layers.display = VIEWS.length > 1;
 (function tidyMenu(n) {{
   const m = ui.layerMenu;
@@ -612,6 +692,25 @@ if (location.protocol === 'file:') {{
 </script>
 </body></html>
 """
+
+
+def relight_note(relight: dict) -> str:
+    """The read-me's account of what the relight was made from."""
+    from helio.core.relight_model import virtual_lights
+    if not relight:
+        return ""
+    s = f"\nRelight\n-------\n{relight.get('text', '')}\n"
+    if relight.get("hsh_dome"):
+        s += (f"\nThe lights were too few or too alike for nine HSH terms, so the gaps were\n"
+              f"filled with a virtual dome: the photometric-stereo surface (its direction,\n"
+              f"colour and shine at each pixel, fitted to the photographs) lit from\n"
+              f"{len(virtual_lights())} virtual lamps at 15, 30, 50 and 70 degrees and overhead.  Near a\n"
+              f"real lamp each virtual picture keeps that photograph's own shadows and\n"
+              f"reflections; far from every real lamp it is the model alone.  The real\n"
+              f"photographs count three times as much in the fit.  Directions that were\n"
+              f"never photographed are estimated, not measured: the relight is for\n"
+              f"looking at the surface, not for measuring it.\n")
+    return s
 
 
 def readme(layout: str, has_normals: bool, w: int, h: int, n: int) -> str:

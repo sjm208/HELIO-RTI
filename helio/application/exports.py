@@ -131,10 +131,29 @@ EXPORT_DEFAULTS = {
     "tex_jpeg": 0,               # the colour textures as JPEG (normal maps stay PNG)
     "tex_jpeg_all": 0,           # every map as JPEG, normal and displacement too (smallest)
     "rti3d_size": "email",       # the one-file Relight and 3D viewers: export_web.RTI_3D_SIZES
+    "relief_grey": 0,            # the shape views (registry.RELIEF_VIEWS) drawn in grey; the batch sets it
+    "views_light": None,         # (azimuth, elevation) for every view; None: each view's own (the batch sets it)
     "mesh_watertight": 1,        # a closed solid with a base
     "mesh_vertex_colours": 1,    # colour on every point (PLY, OBJ with its maps)
     "export_colour": "photo",    # the colour every export carries: "photo" as solved, "matte" as Matte Relight
+    "openlime_views": "all",     # the OpenLIME HSH viewer's Views menu: "all", or view ids joined by ","
 }
+
+#: Every view the OpenLIME HSH viewer can offer beside its relight, in menu order: (id, name).
+OPENLIME_VIEW_CHOICES = (("normals", "Normals"), ("relit_shine", "Relit shine"),
+                         ("relit_clay", "Relit clay"), ("colour", "Colour"),
+                         ("specular", "Specular"), ("diffuse", "Diffuse"), ("cavity", "Cavity"),
+                         ("pca", "PCA 1-3"), ("pca1", "PCA 1"), ("pca2", "PCA 2"), ("pca3", "PCA 3"))
+
+
+def openlime_views(shared: dict) -> set:
+    """The view ids the OpenLIME HSH viewer is to offer beside its relight (always there)."""
+    v = (shared or {}).get("openlime_views", "all")
+    if v in (None, "", "all"):
+        return {k for k, _n in OPENLIME_VIEW_CHOICES}
+    if v == "none":
+        return set()
+    return {k.strip() for k in str(v).split(",") if k.strip()}
 
 # "Made for": one choice that sets the density and the model options together.
 MESH_TARGETS = {

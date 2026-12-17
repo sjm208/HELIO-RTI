@@ -26,6 +26,7 @@ BATCH_SKIP_FORMATS = ("qgis", "compare", "colour_validation")
 
 class _Sig(QObject):
     progress = Signal(int, int, str)
+    step = Signal(str, float)           # what the current object is at, and how far through it
     state = Signal(int, str, str)            # row in the run, working/done/skipped/failed…, note
 
 
@@ -129,7 +130,8 @@ class BatchDialog(QDialog):
         self.out_root = None
         self.result = None
         self.stop = False
-        self.setWindowTitle("Batch process folders")
+        self._title = "Batch process folders"
+        self.setWindowTitle(self._title)
         self.setMinimumSize(640, 720)
         lay = QVBoxLayout(self)
         lay.setContentsMargins(24, 20, 24, 16)
@@ -233,18 +235,81 @@ class BatchDialog(QDialog):
         self.chk_align.setChecked(str(P.value("batch_align", "1")) == "1")
         self.chk_align.toggled.connect(lambda on: P.setValue("batch_align", "1" if on else "0"))
         sec.add(self.chk_align)
+        from helio.application import upright as _up
+        self.chk_upright = QCheckBox("Turn pages and bindings the right way up, by their writing")
+        if _up.available():
+            self.chk_upright.setToolTip(
+                "Before each solve, read which way the writing on the object stands and turn the "
+                "object to read upright: a page or a lettered binding photographed sideways or "
+                "upside down comes out the right way up in every export, its lights turned with "
+                "it. Turned only when the reading is sure; an object with no writing, or writing "
+                "too faint or unclear to read, is left as photographed. The report says what "
+                "was done to each. Not for coins, seals or symbols.")
+            self.chk_upright.setChecked(str(P.value("batch_upright", "0")) == "1")
+        else:
+            self.chk_upright.setEnabled(False)
+            self.chk_upright.setToolTip("Needs the text reader Tesseract, which was not found. "
+                                        "It comes with HELIO's installer; on a computer running "
+                                        "HELIO from its source, install Tesseract (brew install "
+                                        "tesseract).")
+        self.chk_upright.toggled.connect(lambda on: P.setValue("batch_upright", "1" if on else "0"))
+        sec.add(self.chk_upright)
         bl.addWidget(sec)
 
         from helio.application.auto_crop import DEFAULT_MARGIN_PCT
         sec = Section("Crop", "batch_crop", win.prefs)
-        self.chk_crop = QCheckBox("Crop round each object: the ball and scale left out")
+        self.chk_crop = QCheckBox("Crop round each object, with an even margin")
         self.chk_crop.setToolTip("After solving, each object is cut to a box round it with the "
-                                 "margin below; the ball, the scale and the bare surround stay "
-                                 "out of the 3D model and the other exports. For objects on a "
-                                 "dark surround. Inspect's Auto button does the same to one.")
+                                 "margin below on every side the photograph has room for. A ball "
+                                 "or scale beyond the margin is left out; one inside it stays at "
+                                 "the edge unless the box below is ticked. For objects on a dark "
+                                 "surround. Inspect's Auto button does the same to one.")
         self.chk_crop.setChecked(str(P.value("batch_crop", "1")) == "1")
         self.chk_crop.toggled.connect(lambda on: P.setValue("batch_crop", "1" if on else "0"))
         sec.add(self.chk_crop)
+        self.chk_crop_out = QCheckBox("Always leave the ball and scale out, even if a margin narrows")
+        self.chk_crop_out.setToolTip("Off: the margin comes first, and a ball or scale close to the "
+                                     "object stays at the edge of the picture. On: that side is "
+                                     "pulled in past it, however narrow its margin becomes.")
+        self.chk_crop_out.setChecked(str(P.value("batch_crop_strict", "0")) == "1")
+        self.chk_crop_out.toggled.connect(lambda on: P.setValue("batch_crop_strict", "1" if on else "0"))
+        sec.add(self.chk_crop_out)
+        self.chk_grey = QCheckBox("Shape views in grey (Ridge and Groove, Exaggerated Shading, …)")
+        self.chk_grey.setToolTip("The views that show only the surface's shape are drawn in grey, "
+                                 "not tinted by the photograph's colour; colour views stay colour.")
+        self.chk_grey.setChecked(str(P.value("batch_relief_grey", "1")) == "1")
+        self.chk_grey.toggled.connect(lambda on: P.setValue("batch_relief_grey", "1" if on else "0"))
+        sec.add(self.chk_grey)
+        lrow = QHBoxLayout()
+        lrow.addWidget(label("Views lit from (azimuth°, height°)", "secondary"))
+        self.light_az, self.light_el = QDoubleSpinBox(), QDoubleSpinBox()
+        for w, lo, hi, key, dflt in ((self.light_az, 0, 359, "batch_light_az", 315),
+                                     (self.light_el, 10, 90, "batch_light_el", 60)):
+            w.setRange(lo, hi)
+            w.setDecimals(0)
+            w.setValue(float(P.value(key, dflt)))
+            w.valueChanged.connect(lambda v, k=key: P.setValue(k, v))
+            lrow.addWidget(w)
+        self.light_az.setToolTip("Where the light comes from for every view: 315 is upper left, "
+                                 "a little off overhead, so shading reads. 90° height is straight down.")
+        sec.add_layout(lrow)
+        rrow = QHBoxLayout()
+        rrow.addWidget(label("Relight (PTM, HSH): virtual dome", "secondary"))
+        self.relight_dome = QComboBox()
+        for key, text in (("auto", "Automatic: where the lights are too few"), ("always", "Always"),
+                          ("never", "Never: the photographs alone")):
+            self.relight_dome.addItem(text, key)
+        self.relight_dome.setToolTip(
+            "PTM wants about 12 photographs and HSH about 20, at more than one height. With "
+            "fewer, or all at one height, Automatic fills the gaps with a virtual dome lit from "
+            "the surface's shape, so every object gets a usable relight and the OpenLIME HSH "
+            "export works from four photographs. The read-me and paradata say which was used.")
+        self.relight_dome.setCurrentIndex(max(0, self.relight_dome.findData(
+            str(P.value("batch_relight_dome", "auto")))))
+        self.relight_dome.currentIndexChanged.connect(
+            lambda _i: P.setValue("batch_relight_dome", self.relight_dome.currentData()))
+        rrow.addWidget(self.relight_dome, 1)
+        sec.add_layout(rrow)
         row = QHBoxLayout()
         row.addWidget(label("Margin round the object", "secondary"))
         self.margin = QDoubleSpinBox()
@@ -274,7 +339,7 @@ class BatchDialog(QDialog):
             sec.add(label(group, "section"))
             for key, text, default, what, _pk in items:
                 c = QCheckBox(text)
-                c.setChecked(key in kept if kept is not None else default)
+                c.setChecked((key in kept or f"pub:{_pk}" in kept) if kept is not None else default)
                 c.toggled.connect(lambda _on: P.setValue("batch_exports_ticked",
                                                          ",".join(self.chosen_exports()) or "-"))
                 c.setToolTip(what)
@@ -428,6 +493,13 @@ class BatchDialog(QDialog):
         self.sig = _Sig()
         self.sig.progress.connect(self._progress)
         self.sig.state.connect(self._state)
+        self.sig.step.connect(self._step)
+        from PySide6.QtCore import QTimer
+        self._tick = QTimer(self)               # the clock moves even while one step is long
+        self._tick.setInterval(1000)
+        self._tick.timeout.connect(self._show_status)
+        self._cur, self._n, self._name, self._what, self._frac = 0, 0, "", "", 0.0
+        self.running = False
         self._update_note()
 
     def sketchfab_only(self):
@@ -443,6 +515,9 @@ class BatchDialog(QDialog):
             sh.update(dict((k, v) for k, _t, v in TEXTURE_FILES).get(self.tex_files.currentData()) or {})
         if hasattr(self, "rti3d") and self.rti3d.currentData() != "publish":
             sh["rti3d_size"] = self.rti3d.currentData()
+        if hasattr(self, "chk_grey"):
+            sh["relief_grey"] = 1 if self.chk_grey.isChecked() else 0
+            sh["views_light"] = (float(self.light_az.value()), float(self.light_el.value()))
         return sh
 
     def _model_note(self):
@@ -688,9 +763,12 @@ class BatchDialog(QDialog):
         auto, shared_lp = self.chk_auto.isChecked(), self.shared_lp
         need_ball = auto and self.chk_skip.isChecked()
         do_crop, margin = self.chk_crop.isChecked(), float(self.margin.value())
+        crop_strict = self.chk_crop_out.isChecked()
         align = self.chk_align.isChecked()
+        do_upright = self.chk_upright.isEnabled() and self.chk_upright.isChecked()
         self.win.keep_shared()
-        settings = p.settings
+        from dataclasses import replace as _replace
+        settings = _replace(p.settings, relight_dome=self.relight_dome.currentData() or "auto")
         shared = self._batch_shared()
         fit = self.fit_mb.value() * 1e6 if self.chk_fit.isChecked() else None
         mm = p.photo_scale() if self.chk_scale.isChecked() else None
@@ -706,7 +784,14 @@ class BatchDialog(QDialog):
             self._label_row(self.folders.item(i), "")
         self._t0, self._done_n = __import__("time").time(), 0
 
+        step = self.sig.step.emit
+        shown = {k: c.text().split("  ")[0] for k, c in self.export_chk.items()}
+
+        def export_name(key):
+            return shown.get(key, key)
+
         def calibrate(folder, imgs, log):
+            step("finding the chrome ball" if auto else "reading the lights", 0.02)
             return B.calibration_for(folder, imgs, roi=roi, auto_sphere=auto,
                                      sphere_L=None if need_ball else proj_L,
                                      shared_lp=None if need_ball else shared_lp, log=log,
@@ -714,19 +799,22 @@ class BatchDialog(QDialog):
 
         def after_solve(solved, log):
             r, imgs, est = solved
+            step("cropping round the object", 0.62)
             if not do_crop:
                 return solved
             from helio.application.auto_crop import object_box
             pic = r.albedo_rgb_full if r.albedo_rgb_full is not None else r.albedo_grey_full
-            found = object_box(pic, margin)
+            found = object_box(pic, margin, always_leave_out=crop_strict)
             if found is None:
                 log.append("crop — no object stood out from the surround; the whole frame kept")
                 return solved
             x1, y1, x2, y2 = found["box"]
             r = pipeline.crop_result(r, found["box"])
-            n = found["left_out"]
-            log.append(f"cropped to {x2 - x1} × {y2 - y1} px round the object"
-                       + (f", {n} other thing{'s' if n > 1 else ''} (ball, scale) left out" if n else ""))
+            n, kin = found["left_out"], found.get("kept_in", 0)
+            log.append(f"cropped to {x2 - x1} × {y2 - y1} px round the object, {margin:g}% margin"
+                       + (f", {n} other thing{'s' if n > 1 else ''} (ball, scale) left out" if n else "")
+                       + (f"; {kin} close to the object kept at the edge rather than narrow the margin"
+                          if kin else ""))
             return (r, imgs, est)
 
         def solve(folder, imgs, L, kind):
@@ -738,10 +826,18 @@ class BatchDialog(QDialog):
             st = dataclasses.replace(settings, normal_engine=eng, auto_align=align)
             req = pipeline.SolveRequest(paths=imgs, lights=L, settings=st, mm_per_px=mm,
                                         depth_clip_pct=float(shared.get("depth_clip_pct", 0.5)))
-            return (pipeline.solve(req, check=check), imgs, L is None)
+            step("reading the photographs", 0.05)
+
+            def said(stage, frac, detail=None):           # the solve is 5 to 60% of each object
+                text = detail or stage
+                if text:
+                    step(text[0].lower() + text[1:], 0.05 + 0.55 * float(frac or 0.0))
+            return (pipeline.solve(req, progress=said, check=check), imgs, L is None)
 
         def export(key, solved, out_dir, name):
             r, imgs, est = solved
+            k = keys.index(key) if key in keys else 0
+            step(f"writing {export_name(key)} ({k + 1} of {len(keys)})", 0.65 + 0.35 * k / max(1, len(keys)))
             src = source_for(r, imgs, name, shared=shared, mm_per_px=mm, estimated=est)
             if fit and key == "sketchfab":
                 files, note = fitted_export(key, src, out_dir, name, fit)
@@ -754,18 +850,25 @@ class BatchDialog(QDialog):
             if self.stop:
                 raise Cancelled()
 
+        def upright(imgs):
+            from helio.application.upright import upright_for
+            step("reading which way up the writing stands", 0.04)
+            return upright_for(imgs)
+
         def work():
             return B.run(folders, keys, out_root, solve=solve, export=export, calibrate=calibrate,
                          progress=lambda i, n, name: self.sig.progress.emit(i, n, name), check=check,
                          after_solve=after_solve, settings_lines=settings_lines, out_for=out_for,
                          names=names, log_dir=out_root, skip_done=skip_done,
-                         status=lambda i, st, note: self.sig.state.emit(i, st, note))
+                         status=lambda i, st, note: self.sig.state.emit(i, st, note),
+                         upright=upright if do_upright else None)
 
         settings_lines = [
             "Calibration: " + ("the chrome ball in each folder" if auto else "as set")
             + ("; an object without one is skipped" if need_ball else ""),
             f"Crop: round each object, {margin:g}% margin" if do_crop else "Crop: none (whole frame)",
             "Line up shifted frames: " + ("on" if align else "off"),
+            "Turn pages and bindings the right way up: " + ("on" if do_upright else "off"),
             "Output: " + self.out_mode.currentText() + (f" ({out_root})" if out_root else "")]
         if fit:
             settings_lines.append(f"Sketchfab packages kept under {fit / 1e6:g} MB")
@@ -773,30 +876,64 @@ class BatchDialog(QDialog):
             settings_lines.append("3D model: " + self.model_note.text().split(": ", 1)[-1]
                                   .split(" Change them")[0])
 
-        self.bar.setRange(0, len(folders))
+        self.bar.setRange(0, len(folders) * 100)
         self.bar.setValue(0)
         self.bar.setVisible(True)
+        self._cur, self._n, self._name, self._what, self._frac = 0, len(folders), "", "starting", 0.0
+        self.running = True
+        self._tick.start()
         self.btn_run.setEnabled(False)
         self.btn_stop.setVisible(True)
         self.btn_log.setVisible(False)
-        self.status.setText(f"Starting: {len(folders)} objects, {len(keys)} exports each.")
+        self._name = os.path.basename(os.path.normpath(folders[0])) if folders else ""
+        self._show_status()
         self.win.run_background(work, self._done)
 
     def request_stop(self):
         self.stop = True
-        self.status.setText("Stopping after the current step…")
+        self._show_status()
+
+    def reject(self):
+        """Closing the window while a batch runs only hides it: the batch goes on, and
+        Batch Process Folders brings this window back."""
+        if self.running:
+            self.hide()
+            self.win.flash("The batch carries on. Publish › Batch Process Folders shows its progress.")
+            return
+        super().reject()
 
     def _progress(self, i, n, name):
-        import time
-        self.bar.setValue(i)
+        self._cur, self._n = i, n
         if name:
-            left = ""
-            done = getattr(self, "_done_n", 0)
-            if done and self._t0:
-                each = (time.time() - self._t0) / done
-                mins = each * (n - i) / 60.0
-                left = f"  ·  about {mins:.0f} min left" if mins >= 1 else "  ·  under a minute left"
-            self.status.setText(f"Object {i + 1} of {n}: {name}{left}")
+            self._name, self._what, self._frac = name, "starting", 0.0
+        self._show_status()
+
+    def _step(self, what, frac):
+        self._what, self._frac = what, max(0.0, min(1.0, frac))
+        self._show_status()
+
+    def _show_status(self):
+        """Which object, what it is doing, how long so far and how long to go:
+        redrawn every second so a long step still shows the batch is alive."""
+        import time
+        if not self.running or not self._n:
+            return
+        whole = min(1.0, (self._cur + self._frac) / self._n)
+        self.bar.setValue(int(round(whole * self._n * 100)))
+        spent = time.time() - (self._t0 or time.time())
+
+        def clock(sec):
+            sec = int(sec)
+            return f"{sec // 3600}:{sec // 60 % 60:02d}:{sec % 60:02d}" if sec >= 3600 else f"{sec // 60}:{sec % 60:02d}"
+        left = ""
+        if whole >= 0.03 and spent > 20:                 # too early, and any guess is wild
+            rest = spent / whole * (1 - whole) / 60.0
+            left = (f"  ·  about {rest:.0f} min left" if rest >= 1.5 else "  ·  about a minute left"
+                    if rest >= 0.5 else "  ·  nearly done")
+        stop = "  ·  stopping after this step" if self.stop else ""
+        self.status.setText(f"Object {self._cur + 1} of {self._n}: {self._name} — {self._what}"
+                            f"\n{whole * 100:.0f}% done  ·  {clock(spent)} so far{left}{stop}")
+        self.setWindowTitle(f"Batch — {whole * 100:.0f}%, object {self._cur + 1} of {self._n}")
 
     def _state(self, i, state, note):
         if 0 <= i < len(self._run_rows):
@@ -848,6 +985,9 @@ class BatchDialog(QDialog):
         self.win.run_background(work, done)
 
     def _done(self, res, err):
+        self.running = False
+        self._tick.stop()
+        self.setWindowTitle(self._title)
         self.btn_run.setEnabled(True)
         self.btn_stop.setVisible(False)
         if err:

@@ -1,4 +1,5 @@
 from helio.utils.file_utils import (
+    _helio_excepthook,
     log_time,
     estimate_light_from_specular,
     _extract_highlight_subpixel,

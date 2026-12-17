@@ -87,6 +87,19 @@ RENDER_ENGINES = (
     "RBF Relight (Shiny / Translucent)",
 )
 
+# Views that show the surface's shape and nothing of its colour: read best in grey
+# (a batch option, "Shape views in grey").  Blending the photograph's colour into
+# them tints the relief and hides fine ridges and grooves.
+RELIEF_VIEWS = (
+    "Normals Unsharp Masking", "Exaggerated Shading", "Curvedness", "Cast-Shadow Raking",
+    "Slope Magnitude", "Positive Openness", "Negative Openness", "Multi-Scale Relief Model (MSRM)",
+    "Ambient Occlusion (AO)", "PS Normal-Map Lit (Single)", "PS Normal-Map Lit (8-Dir)",
+    "Slope Gradient", "Surface Curvature (Scratches)", "Shape Index", "Raking Composite",
+    "Multi-Directional Hillshading (Blend / PCA)", "Albedo-Suppressed Raking (Clay Mode)",
+    "Ridge and Groove Detector", "Normal Residual", "Bilateral Normal Sharpening",
+    "PCA 1", "PCA 2", "PCA 3",
+)
+
 # Every engine starts from these settings; both PBR engines then lower their
 # gain, which they apply as an exponent of 1/gain, to keep parchment and paper
 # from blowing out.

@@ -165,6 +165,9 @@ def mark_done(out_dir: str, keys: list[str], source: str, files: list[str]) -> N
         pass
 
 
+MIN_BALL_FRAMES = 4      # the fewest photographs with a highlight on the ball a batch object is solved from
+
+
 def calibration_for(folder: str, images: list[str], *, roi=None, auto_sphere: bool = True,
                     sphere_L=None, vdc_L=None, shared_lp: str | None = None,
                     detect: Callable | None = None, log: list | None = None,
@@ -182,7 +185,7 @@ def calibration_for(folder: str, images: list[str], *, roi=None, auto_sphere: bo
         from helio.core.processing import auto_detect_sphere
 
         def detect(paths):
-            return auto_detect_sphere(paths, roi)
+            return auto_detect_sphere(paths, roi, allow_missing=True)
     for lp in _light_files(folder):
         L = read_lights(lp, images, log)
         if L is not None:
@@ -212,8 +215,30 @@ def calibration_for(folder: str, images: list[str], *, roi=None, auto_sphere: bo
         return None, "the drawn region failed: Uncalibrated PCA", "pca"
     if auto_sphere:
         L = detect(images)
+        try:
+            from helio.core.sphere_search import LAST_NOTES
+            if L is not None and LAST_NOTES and log is not None:
+                log += [f"         {t}" for t in LAST_NOTES]
+        except ImportError:
+            pass
         if L is not None and len(L) >= 3:
-            return np.asarray(L, np.float32), f"chrome ball found ({len(L)} lights)", "sphere"
+            L = np.asarray(L, np.float32)
+            have = np.isfinite(L).all(axis=1)
+            if have.all():
+                return L, f"chrome ball found ({len(L)} lights)", "sphere"
+            missing = [str(i + 1) for i in np.flatnonzero(~have)]
+            if have.sum() >= max(MIN_BALL_FRAMES, (len(L) + 1) // 2):
+                # Frames whose light the ball does not show are left out (run drops
+                # the NaN rows with their photographs); the rest are solved.
+                return L, (f"chrome ball found ({int(have.sum())} of {len(L)} lights; frame"
+                           f"{'s' if len(missing) > 1 else ''} {', '.join(missing)} "
+                           f"showed no highlight on the ball and {'were' if len(missing) > 1 else 'was'} "
+                           f"left out)"), "sphere"
+            if require_ball:
+                raise NoBall(f"the chrome ball shows a highlight in only {int(have.sum())} of "
+                             f"{len(L)} photographs (at least {max(MIN_BALL_FRAMES, (len(L) + 1) // 2)} "
+                             f"needed)")
+            L = None
         if require_ball:
             raise NoBall("no chrome ball could be read: none found, or its highlight is "
                          "missing or out of place in some photographs (frames that moved, "
@@ -222,36 +247,51 @@ def calibration_for(folder: str, images: list[str], *, roi=None, auto_sphere: bo
     return fallback_chain()
 
 
-# The classic batch exports, as the Publish formats that now write them
-# (key, label, ticked by default, what it gives, Publish key).
+# The batch's quick list: (key, words, ticked to start, what it makes, Publish's format).
+# Each is one of Publish's own current formats, named as Publish names it (the keys
+# are kept from earlier versions so remembered ticks still apply).  Every other
+# Publish format is under More formats.
 BATCH_EXPORTS = (
-    ("2D renders", (
-        ("snapshot_all", "Every view", True, "Every render engine as an image", "all_views"),
-        ("heatmap", "Elevation heatmap", True, "Turbo colourmap depth image", "heatmap"),
-        ("freq_maps", "32-bit frequency maps", False, "High/low frequency TIFFs", "freq_maps"),
-        ("pca", "PCA components", False, "3-channel PCA TIFF", "pca"),
-        ("ptm", "PTM coefficients", False, "6-coefficient PTM per pixel", "ptm"))),
-    ("3D and web", (
-        ("glb", "GLB mesh", True, "Textured 3D model", "glb_mesh"),
-        ("hf_viewer", "Fine-detail web viewer", True, "Self-contained Three.js page", "hf_viewer"),
-        ("rti_3d", "Relight and 3D viewer (one file)", False, "One HTML file: relight the object "
-         "and turn it in 3D, offline in any browser, at the size chosen below", "rti_3d"),
+    ("Viewers and 3D", (
+        ("rti_3d", "Combined viewer: relight and 3D in one file", True, "One HTML file with two "
+         "tabs: relight the object, and turn its 3D model. Opens offline in any browser; its size "
+         "is chosen below", "rti_3d"),
+        ("rti_combined", "Combined RTI viewer (relight only)", False, "One HTML file: relight, "
+         "specular, normals and the PCA layers, small enough to e-mail", "rti_combined"),
+        ("hf_viewer", "3D viewer: fine detail", False, "A web 3D viewer built from the normals' "
+         "fine detail, for engraving and tool marks", "hf_viewer"),
+        ("openlime_hsh", "HSH RTI for RelightLab and OpenLIME", False,
+         "Colour HSH relighting, 27 coefficients, as RelightLab writes it, tiled for OpenLIME, "
+         "with a viewer that opens with a double-click. With the virtual dome on Automatic, made "
+         "for each object with four or more photographs (the gaps filled from the surface's "
+         "shape); on Never, nine. One with too few is noted in the report and not made",
+         "openlime_hsh"),
+        ("web3d", "GLB web viewer", False, "An orbiting HTML viewer with its GLB", "glb"),
         ("sketchfab", "Sketchfab PBR package", False, "GLB with base colour, normal, roughness, "
          "specular, occlusion and displacement maps, zipped for upload, made with the 3D model "
-         "settings in Publish", "sketchfab"),
-        ("pbr_suite", "PBR suite", False, "Albedo, normal, roughness, displacement", "pbr"),
-        ("spec_diff", "Specular / diffuse separation", False, "Separated material maps", "sds"),
-        ("combined", "Combined renders", False, "Five complementary archival renders", "normal_map"),
-        ("web3d", "3D web viewer", False, "Orbiting HTML viewer with its GLB", "glb"))),
+         "settings below", "sketchfab"),
+        ("glb", "GLB model", True, "The textured 3D model alone", "glb_mesh"),
+        ("pbr_suite", "16-bit PBR suite", False, "Albedo, normal, roughness and displacement",
+         "pbr"))),
+    ("Images", (
+        ("snapshot_all", "Every view at once", True, "Every view as an image", "all_views"),
+        ("heatmap", "Elevation heatmap", True, "Depth in colour, with its key", "heatmap"),
+        ("combined", "Normal map set", False, "The normal map in its usual conventions", "normal_map"),
+        ("spec_diff", "Specular and diffuse", False, "The shine and the colour separated", "sds"),
+        ("sfs", "Raking set", False, "Eight raking renders at 30°", "raking"),
+        ("freq_maps", "Frequency maps (32-bit)", False, "High and low frequency TIFFs", "freq_maps"),
+        ("pca", "Material PCA", False, "Three-channel PCA TIFF", "pca"),
+        ("ptm", "PTM coefficients", False, "Six coefficients per pixel", "ptm"))),
+    ("Reports and archive", (
+        ("pub_sheet", "Publication sheet", False, "The object, its views, scale and lighting on "
+         "one sheet (PDF), as Publish makes it", "pub_sheet"),
+        ("archive_zip", "Heritage archive", False, "A self-contained scholarly package", "heritage"))),
     ("GIS and depth", (
-        ("gis_dem", "DEM package", True, "Both integrators' depths, albedo, README", "geotiff"),
+        ("gis_dem", "GIS DEM package", True, "Both integrators' depths, the colour and a READ ME",
+         "geotiff"),
         ("gis_hillshade", "Multi-direction hillshade", False, "Eight azimuths averaged", "hillshade"),
         ("gis_analysis", "Terrain analysis maps", False, "Openness, relief, curvature, sky-view",
          "gis_maps"))),
-    ("Archive", (
-        ("sfs", "Raking set", False, "Eight raking renders at 30°", "raking"),
-        ("archive_zip", "Heritage archive ZIP", False, "Self-contained scholarly package", "heritage"),
-        ("pub_sheet", "Publication sheet", False, "Multi-panel archival figure", "sheet"))),
 )
 
 
@@ -279,6 +319,24 @@ def smaller_model(shared: dict) -> tuple[dict, str] | None:
     if step < 32:
         return {"export_step": min(32, step * 2)}, f"mesh 1 : {min(32, step * 2)}"
     return None
+
+
+def free_memory() -> None:
+    """Give back what the last object held before the next is read: Python's own
+    cycles first, then the C allocator's free pages to the system (macOS keeps them
+    otherwise, and a second 150-megapixel object would stack on the first)."""
+    import gc
+    gc.collect()
+    try:
+        import ctypes
+        import sys
+        if sys.platform == "darwin":
+            libc = ctypes.CDLL("/usr/lib/libSystem.B.dylib")
+            libc.malloc_zone_pressure_relief(None, 0)
+        elif sys.platform.startswith("linux"):
+            ctypes.CDLL("libc.so.6").malloc_trim(0)
+    except Exception:
+        pass
 
 
 def batch_keys() -> dict[str, str]:
@@ -320,7 +378,8 @@ def run(folders: list[str], keys: list[str], out_root: str | None, *,
         progress: Callable | None = None, check: Callable | None = None,
         after_solve: Callable | None = None, settings_lines: list | None = None,
         out_for: Callable | None = None, names: dict | None = None, log_dir: str | None = None,
-        skip_done: bool = False, status: Callable | None = None) -> dict:
+        skip_done: bool = False, status: Callable | None = None,
+        upright: Callable | None = None) -> dict:
     """Process each folder: *calibrate(folder, images, log)* → (lights,
     source, kind); *solve(folder, images, lights, kind)* → result;
     *export(key, result, out_dir, name)* → files; *after_solve(result, log)* →
@@ -334,7 +393,11 @@ def run(folders: list[str], keys: list[str], out_root: str | None, *,
     name_HELIO_exports beside it); *names* {folder: name} for the outputs (unique_names);
     *skip_done* passes over an object a finished run already exported (to resume);
     *status(i, state, note)* says what happened to each: working, done, skipped,
-    failed or already."""
+    failed or already.  *upright(images)* → helio.application.upright.Upright, when
+    given, says which way up the object stands: one to be turned has its photographs
+    read turned (helio.io.frame_turn) and its lights turned with them, for the solve
+    and every export, and the report says so."""
+    from helio.io import frame_turn
     progress = progress or (lambda *a: None)
     status = status or (lambda *a: None)
     names = names or {}
@@ -342,7 +405,32 @@ def run(folders: list[str], keys: list[str], out_root: str | None, *,
     lines = [f"Helio Batch — {time.strftime('%Y-%m-%d %H:%M')}", f"Folders: {len(folders)}",
              f"Exports: {', '.join(keys)}"] + list(settings_lines or []) + [""]
     ok, errors, per, skipped = 0, [], {}, []
+    # The report is written from the start and again after each object, so a run that
+    # is stopped, or a Helio that is quit, still leaves a record of what was done.
+    log_root = log_dir or out_root or (os.path.dirname(os.path.normpath(folders[0])) if folders else ".")
+    log_path = os.path.join(log_root, f"HELIO_batch_{time.strftime('%Y%m%d_%H%M%S')}.log")
+
+    def write_report(body):
+        nonlocal log_path
+        if not log_path:
+            return
+        try:
+            with open(log_path, "w", encoding="utf-8") as fh:
+                fh.write("\n".join(body) + "\n")
+        except OSError:
+            log_path = ""
+    t_run = time.time()
+
+    def mins(sec):
+        sec = int(sec)
+        return f"{sec // 60}:{sec % 60:02d}"
     for i, folder in enumerate(folders):
+        frame_turn.clear()                 # the last object's turn, if any, is not this one's
+        if i:
+            free_memory()                  # the last object's photographs and maps given back first
+        write_report(lines + ["", f"Running: object {i + 1} of {len(folders)} "
+                                  f"({mins(time.time() - t_run)} so far). Not finished yet."])
+        t_obj = time.time()
         check()
         name = names.get(folder) or os.path.basename(os.path.normpath(folder))
         out = (out_for(folder, name) if out_for else
@@ -377,31 +465,53 @@ def run(folders: list[str], keys: list[str], out_root: str | None, *,
                 if len(keep) < len(L):           # frames the light file does not name
                     imgs, L = [imgs[j] for j in keep], np.asarray(L)[keep]
             lines.append(f"  …     {name}: calibration — {source}")
+            turned = 0
+            if upright is not None:
+                u = upright(imgs)
+                lines.append(f"  …     {name}: {u.note}")
+                if u.k:
+                    frame_turn.set_turn(imgs, u.k)
+                    L = frame_turn.turn_lights(L, u.k)
+                    turned = int(u.turn_cw)
             result = solve(folder, imgs, L, kind)
+            t_solved = time.time()
             if after_solve is not None:
                 sub = []
                 result = after_solve(result, sub)
                 lines += [f"  …     {name}: {t}" for t in sub]
             os.makedirs(out, exist_ok=True)
-            files, failed = [], []
+            files, failed, not_made = [], [], []
+            took = []
             for k in keys:
                 check()
+                t_k = time.time()
                 try:
                     files += export(k, result, out, name) or []
                 except Exception as e:                     # one export failing is not the object failing
-                    failed.append(f"{k}: {type(e).__name__}: {e}")
-            per[name] = {"out": out, "files": files, "failed": failed, "calibration": source}
+                    if type(e).__name__ == "NothingToExport":
+                        # the format does not apply to this object (too few photographs for
+                        # HSH, say): said in the report, not a failure, and not tried again
+                        not_made.append(f"{k} not made — {e}")
+                    else:
+                        failed.append(f"{k}: {type(e).__name__}: {e}")
+                took.append(f"{k} {mins(time.time() - t_k)}")
+            lines.append(f"  …     {name}: solved in {mins(t_solved - t_obj)}; " + ", ".join(took))
+            lines += [f"  …     {name}: {t}" for t in not_made]
+            per[name] = {"out": out, "files": files, "failed": failed, "calibration": source,
+                         "not_made": not_made, "turned_cw": turned}
             for note in (getattr(export, "notes", None) or {}).pop(name, []):
                 lines.append(f"  …     {name}: {note}")
             ok += 1
             lines.append(f"  OK    {name}  — {len(files)} files" + (f", {len(failed)} exports failed"
-                                                                      if failed else ""))
+                                                                      if failed else "")
+                         + f", {mins(time.time() - t_obj)}")
             lines += [f"          {f}" for f in failed]
             lines.append(f"          → {out}")
             if not failed:
                 mark_done(out, keys, source, files)
             status(i, "done" if not failed else "failed",
                    f"{len(files)} files" + (f", {len(failed)} exports failed" if failed else ""))
+            result = None
         except Exception as e:
             if type(e).__name__ == "Cancelled":
                 lines.append(f"  STOP  cancelled at {name}")
@@ -418,13 +528,11 @@ def run(folders: list[str], keys: list[str], out_root: str | None, *,
                       "light file there, then run these again):"] + [f"  {e}" for e in skipped]
     if errors:
         lines += ["", "Errors:"] + [f"  {e}" for e in errors]
-    log_root = log_dir or out_root or (os.path.dirname(os.path.normpath(folders[0])) if folders else ".")
-    log_path = os.path.join(log_root, f"HELIO_batch_{time.strftime('%Y%m%d_%H%M%S')}.log")
-    try:
-        with open(log_path, "w", encoding="utf-8") as fh:
-            fh.write("\n".join(lines) + "\n")
-    except OSError:
-        log_path = ""
+    result = None
+    frame_turn.clear()
+    free_memory()                          # the last object let go of too
+    lines.append(f"Time: {mins(time.time() - t_run)}")
+    write_report(lines)
     progress(len(folders), len(folders), "")
     return {"ok": ok, "total": len(folders), "errors": errors, "objects": per, "log": log_path,
             "lines": lines, "skipped": skipped}

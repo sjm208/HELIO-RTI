@@ -73,6 +73,18 @@ file-type lists only offer raw formats when a decoder is present, and removing
 `rawpy` from `requirements.txt` and `setup.py` leaves a working build with no
 LibRaw in it.
 
+## Tesseract and Leptonica — the batch's right way up
+
+The Mac app carries the **Tesseract** OCR program (`tesseract/` inside the app)
+and its orientation model `osd.traineddata`, for Batch › Turn pages and bindings
+the right way up. Tesseract and its models are licensed under the **Apache
+License 2.0** (<https://github.com/tesseract-ocr/tesseract>); its image library
+**Leptonica** under a BSD 2-clause licence (<http://www.leptonica.org/>); the
+image codecs it brings (libpng, libjpeg-turbo, libtiff, libwebp, giflib,
+OpenJPEG, libarchive) under their own permissive licences. HELIO runs Tesseract
+as a separate program and does not link to it. Without it the option is greyed
+out and nothing else changes.
+
 ## JavaScript bundled into the exported viewers
 
 Both of these were previously loaded from a public CDN and are now

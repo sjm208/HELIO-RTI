@@ -16,7 +16,13 @@ import numpy as np
 def read_frame(path: str, flag: int = cv2.IMREAD_COLOR, *, linear: bool = False, sharp: bool = False):
     """cv2.imread(path, flag), RAW too.  A RAW frame is decoded at half size and
     scaled to the size asked for, several times faster and all a search needs;
-    *sharp* decodes it whole.  *linear* (grey): float32 0-255, light."""
+    *sharp* decodes it whole.  *linear* (grey): float32 0-255, light.  Turned
+    when the batch has set a turn for *path* (helio.io.frame_turn)."""
+    from helio.io import frame_turn
+    return frame_turn.apply(path, _read(path, flag, linear=linear, sharp=sharp))
+
+
+def _read(path: str, flag: int, *, linear: bool, sharp: bool):
     from helio.io import raw_loader
     if not raw_loader.is_raw(path):
         return cv2.imread(path, flag)

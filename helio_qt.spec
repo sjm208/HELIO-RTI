@@ -41,6 +41,30 @@ for pkg in ("pxr", "skimage", "vispy", "glfw"):
     binaries += b
     hiddenimports += h
 
+# The text reader for the batch's "Turn pages and bindings the right way up"
+# (helio/application/upright.py): Tesseract and its orientation model (osd), from
+# the build machine's Homebrew.  PyInstaller collects the program's libraries
+# (Leptonica and the image codecs) and points it at them; the self-test then runs
+# the bundled copy.  Without it on the build machine the app is built without
+# it, and the option is greyed out.
+import os as _os
+import shutil as _shutil
+_tess = _shutil.which("tesseract") or "/opt/homebrew/bin/tesseract"
+_osd = None
+if _os.path.isfile(_tess):
+    _tess = _os.path.realpath(_tess)
+    for _d in (_os.path.join(_os.path.dirname(_os.path.dirname(_tess)), "share", "tessdata"),
+               "/opt/homebrew/share/tessdata", "/usr/local/share/tessdata"):
+        if _os.path.isfile(_os.path.join(_d, "osd.traineddata")):
+            _osd = _os.path.join(_d, "osd.traineddata")
+            break
+if _osd:
+    binaries.append((_tess, "tesseract"))
+    datas.append((_osd, "tesseract/tessdata"))
+else:
+    print("helio_qt.spec: Tesseract (with osd.traineddata) is not installed - building WITHOUT "
+          "the batch's right-way-up reader (brew install tesseract).")
+
 a = Analysis(
     ["helio3.py"],
     pathex=["."],

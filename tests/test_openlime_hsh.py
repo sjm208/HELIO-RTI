@@ -255,6 +255,7 @@ def _dome_not_regularised():
 
 def _launcher():
     """The folder opens itself: serve.py answers range requests; the page explains a black screen."""
+    import socket
     import threading
     import urllib.request
     for f in ("serve.py", "Open viewer.command", "Open viewer.bat"):
@@ -330,6 +331,29 @@ def _relight_cli():
         assert d < 1.5, f"light {l}: ours and relight-cli differ by {d:.2f}/255"
 
 
+def _views_chosen_and_light():
+    """The views chosen in Publish, and the light on every relightable view."""
+    import json, re
+    from helio.application.exports import openlime_views, OPENLIME_VIEW_CHOICES
+    assert openlime_views({}) == {k for k, _n in OPENLIME_VIEW_CHOICES}
+    assert openlime_views({"openlime_views": "none"}) == set()
+    assert openlime_views({"openlime_views": "relit_clay, cavity"}) == {"relit_clay", "cavity"}
+    brdf = dict(kd="a", normals="b", ks="c", gloss="d")
+    maps = [dict(id="cavity", label="Cavity", url="x", layout="image", z=1.0)]
+    def ids(only):
+        h = O.viewer_html("tarzoom", True, "t", maps, brdf, only)
+        return [v["id"] for v in json.loads(re.search(r"const VIEWS = (.*);", h).group(1))], h
+    assert ids(None)[0] == ["RTI", "normals", "relit_shine", "relit_clay", "cavity"]
+    assert ids(set())[0] == ["RTI"]
+    assert ids({"relit_clay", "cavity"})[0] == ["RTI", "relit_clay", "cavity"]
+    h = ids(None)[1]
+    # OpenLIME shares one light control among the relightable views and setLayer leaves it off
+    # unless the view chosen is the last of them: the page switches it on again for the view shown
+    assert "ui.setLayer = function" in h and "c.active = ui.lightActive" in h
+    # the shine rolls off towards white instead of clipping a broad patch to it
+    assert "v * (1.0 + v / 9.0) / (1.0 + v)" in h and "clamp(2.0 * ks.x" not in h
+
+
 for name, fn in [("HSH fit recovers known coefficients", _fit_exact),
                  ("Relight's HSH basis", _weights_relight),
                  ("info.json is Relight's hsh/rgb schema", _schema),
@@ -346,6 +370,7 @@ for name, fn in [("HSH fit recovers known coefficients", _fit_exact),
                  ("a full dome keeps Relight's exact fit", _dome_not_regularised),
                  ("the folder opens itself (range server, launcher, a reason not black)", _launcher),
                  ("a Views menu: RTI, relit maps, normals and the maps, scaled onto the RTI", _views_menu),
+                 ("views chosen in Publish; the light drags on every relit view", _views_chosen_and_light),
                  ("same relit images as relight-cli", _relight_cli)]:
     check(name, fn)
 

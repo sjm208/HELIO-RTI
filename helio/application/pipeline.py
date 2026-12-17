@@ -15,6 +15,7 @@ from __future__ import annotations
 import gc
 import logging
 import os
+import sys
 import threading
 from concurrent.futures import as_completed
 from dataclasses import dataclass, field
@@ -233,8 +234,11 @@ def _integrate_whole(normals, engine: str, *, spec_var=None, light_count_conf=No
         from helio.core.bini import integrate
         return integrate(normals, bilateral=engine == "Bilateral (Keeps Steps)")
     return poisson_solver(*normal_slopes(normals))
+
+
 def parabolic_baseline_correction(depth_map):
     """Subtract the best-fit poly22 surface (Gaiani et al. 2025 §2.2C).
+
     z = a x^2 + b y^2 + c xy + d x + e y + f over coordinates scaled to
     [-1, 1]; removes bowl and saddle warp, keeps micro-relief.  Returns the
     input unchanged if the fit fails.
@@ -244,6 +248,8 @@ def parabolic_baseline_correction(depth_map):
         return remove_poly22(depth_map, guard_single_row=True)
     except Exception:
         return depth_map
+
+
 @dataclass
 class SolveRequest:
     paths: Sequence[str]
@@ -263,6 +269,8 @@ class SolveRequest:
     # working size, when the region fits: only the region's pixels are kept
     # as each photograph is read.  Process a Region asks for it.
     full_size_region: bool = False
+
+
 @dataclass
 class SolveResult:
     settings: ProcessingSettings
@@ -319,13 +327,19 @@ class SolveResult:
     lens: dict | None = None                   # the lens correction applied (CAL-006)
     lights_placed: int = 0                     # near-field: lights at their own positions (two balls)
     tone_curve: str = ""                       # the curve decoded by (photo_tone "srgb"): "sRGB", "Adobe RGB (1998)…"
+    relight: dict | None = None                # what PTM and HSH were made from (relight_coefficients)
     raw_gain: float = 1.0                      # the one gain a RAW stack was brought up by
+
+
 def _crop_rbf(rbf, box, h, w):
     from helio.core.rbf_relight import crop
     return crop(rbf, box, h, w)
+
+
 def crop_result(r: SolveResult, box) -> SolveResult:
     """The same solve, cut to *box* (x1, y1, x2, y2 in *r*'s own pixels):
     what Inspect's selection exports and analyses, as the classic's crop did.
+
     Every full-size array is sliced (a view, not a copy) and the previews
     are made again from them; *crop* records where the box lies on the
     photographs, so everything that rereads them (the light stack, the
@@ -340,6 +354,7 @@ def crop_result(r: SolveResult, box) -> SolveResult:
     if x2 - x1 < 8 or y2 - y1 < 8:
         raise ValueError("The selection is too small.")
     ch, cw = y2 - y1, x2 - x1
+
     def cut(a):
         if not isinstance(a, np.ndarray):
             return a
@@ -363,6 +378,7 @@ def crop_result(r: SolveResult, box) -> SolveResult:
         alignment_shifts=r.alignment_shifts, metal_mask=cut(r.metal_mask),
         rbf=_crop_rbf(r.rbf, (x1, y1, x2, y2), h, w), reflectance_rgb=cut(r.reflectance_rgb))
     ph, pw = proxy_dims(ch, cw)
+
     def small(a):
         return None if a is None else cv2.resize(np.ascontiguousarray(a), (pw, ph))
     P = dict(r.proxy)
@@ -402,6 +418,55 @@ def _ptm_planes(ptm, h: int, w: int, pw: int, ph: int):
 _refit_lock = threading.Lock()
 
 
+def _relight_linear(ps, raw_frames) -> bool:
+    """Whether the stored frames the relight is fitted to are linear light (RAW, or declared so)."""
+    return getattr(ps, "photo_tone", "") == "linear" or bool(raw_frames and all(raw_frames))
+
+
+def relight_coefficients(L, flat_grey, normals, setting: str = "auto", linear: bool = False,
+                         loo: bool = True):
+    """(ptm (6, n), hsh (9, n), info): the PTM and HSH of the grey stack *flat_grey*
+    (K, n).  A basis the lights carry is fitted to the photographs as before; one
+    they do not (too few, all at one height, a side unlit) is filled in with a
+    virtual dome from *normals* (helio.core.relight_model).  *info* says which,
+    with each fit's leave-one-out error in steps of 255."""
+    from helio.core import relight_model as RM
+    from helio.core.processing import compute_ptm_hsh_coefficients
+    if L is None or len(L) != flat_grey.shape[0]:
+        return None, None, None
+    info = RM.summary(L, setting)
+    N = None if normals is None else np.asarray(normals, np.float32).reshape(-1, 3)
+    if N is not None and N.shape[0] != flat_grey.shape[1]:
+        N = None
+    if N is None:
+        info["ptm_dome"] = info["hsh_dome"] = False
+    plain = info["ptm_ok"] and info["hsh_ok"] and not info["ptm_dome"] and not info["hsh_dome"]
+    probe = flat_grey[:, ::max(1, flat_grey.shape[1] // 4096)]
+    scale = 255.0 if float(np.nanmax(probe)) > 1.5 else 1.0
+    if plain:
+        ptm, hsh = compute_ptm_hsh_coefficients(L, flat_grey)
+    else:
+        try:
+            (ptm, _a), (hsh, _b) = RM.fit_many(
+                flat_grey, L, N, [(RM.ptm_basis, RM.PTM_CONSTANT, "always" if info["ptm_dome"] else "never"),
+                                  (RM.hsh_basis, RM.HSH_CONSTANT, "always" if info["hsh_dome"] else "never")],
+                scale=scale, linear=linear)
+        except Exception as e:                       # noqa: BLE001 - the plain fit still stands
+            _log.warning(f"relight model fit failed ({e}); the photographs alone are fitted")
+            ptm, hsh = compute_ptm_hsh_coefficients(L, flat_grey)
+            info.update(ptm_dome=False, hsh_dome=False, text=info["text"] + " (virtual dome failed)")
+    if loo:
+        try:
+            for key, basis, free, dome in (("loo_ptm", RM.ptm_basis, RM.PTM_CONSTANT, info["ptm_dome"]),
+                                           ("loo_hsh", RM.hsh_basis, RM.HSH_CONSTANT, info["hsh_dome"])):
+                e = RM.leave_one_out(flat_grey, L, N, basis, free, setting="always" if dome else "never",
+                                     scale=scale, linear=linear)
+                info[key] = None if e is None else round(e, 2)
+        except Exception as e:                       # noqa: BLE001 - a check, not the result
+            _log.warning(f"relight leave-one-out check skipped: {e}")
+    return ptm, hsh, info
+
+
 def ensure_ptm_hsh(r: SolveResult, progress: Callable | None = None, check=None):
     """The PTM and HSH coefficients of *r*, fitted again from the photographs if a
     tight machine did not keep them.  Returns (ptm, hsh); the result keeps them."""
@@ -411,9 +476,18 @@ def ensure_ptm_hsh(r: SolveResult, progress: Callable | None = None, check=None)
             req = r.refit
             if r.crop is not None:          # in the pixels of the (possibly reduced) result's own base
                 req = dataclasses.replace(req, crop=r.crop, crop_ref_size=(r.base_w, r.base_h))
+            # every photograph the solve used, or none: a solve leaves out a frame it cannot
+            # read, but a refit from fewer frames would quietly differ from the result
+            gone = [q for q in req.paths if not os.path.isfile(q)]
+            if gone:
+                raise RuntimeError(f"{len(gone)} of the photographs could not be found to fit the PTM "
+                                   f"and HSH again (they were not kept in memory on this machine): "
+                                   f"{os.path.basename(gone[0])}"
+                                   + (f" and {len(gone) - 1} more" if len(gone) > 1 else "")
+                                   + ". Have they been moved or renamed?")
             (progress or (lambda *a, **k: None))("Fitting PTM and HSH again", 0.0)
             try:
-                ptm, hsh = solve(req, progress, check, ptm_only=True)
+                ptm, hsh = solve(req, progress, check, ptm_only=True, dome_normals=r.normals_full)
             except (TooFewImages, OSError) as e:
                 raise RuntimeError("The photographs could not be read again to fit the PTM and HSH "
                                    "(they were not kept in memory on this machine). Have they been "
@@ -853,6 +927,8 @@ def _solve_normals(engine, flat_grey, grey_stack, L, h, w, ps, flat_ref=None, mm
                                                 n_iters=3), L
     from helio.core.photometric_stereo import linear_least_squares_normals
     return linear_least_squares_normals(L, flat_grey).reshape(h, w, 3), L   # Rust if built, else strips
+
+
 def _lamp_distance(ps, stack, L, origin, positions, h, w, mm_per_px, raw_frames=None, curve=None):
     """How far the lamps were, read from the frames (helio.core.lamp_distance),
     whether or not the near-field correction is on: with it on, a sure answer
@@ -889,10 +965,13 @@ def _lamp_distance(ps, stack, L, origin, positions, h, w, mm_per_px, raw_frames=
               + (f" ({'sure' if found['sure'] else 'a guess'})" if found["ratio"] else "")
               + (f"; near-field radius {radius:.0f} px ({src})" if near else ""))
     return rec
+
+
 def _subtract_ambient(ps, grey_stack, rgb_list, raw_frames, *, work_scale, load_box, region_hw, crop,
                       progress, curve=None):
     """The lights-off frame (ps.ambient_frame) read as the lit frames were - the same
     working size, region and crop - and subtracted from each in linear light.
+
     Returns (grey_stack, rgb_list, level): *level* is the ambient light as a fraction
     of the lit frames' (0.08: 8 %), or None when the frame could not be read, in
     which case the frames are returned as they were and the solve goes on."""
@@ -931,6 +1010,8 @@ def _subtract_ambient(ps, grey_stack, rgb_list, raw_frames, *, work_scale, load_
     progress(None, 0.2, f"Lights-off frame subtracted: the ambient light was {level * 100:.0f}% of "
                         "the lit frames'")
     return out, rgb_list, level
+
+
 def _even_flash(ps, lights, grey_stack, rgb_list, raw_frames, crop, frame_size=(1, 1), curve=None):
     """Hand-held flash (CAL-003): scale each frame to the weakest flash's
     strength, measured on the grey reference (helio.core.flash).  The
@@ -971,6 +1052,8 @@ def _even_flash(ps, lights, grey_stack, rgb_list, raw_frames, crop, frame_size=(
     return dict(grey_stack=gs, rgb_list=rl, box=parse_box(ps.flash_ref),
                 strength=[float(v) for v in r["strength"]], spread=r["spread"], used=r["used"],
                 coverage=coverage([parse_box(ps.flash_ref)], frame_size))
+
+
 def _even_flat_areas(ps, lights, grey_stack, rgb_list, raw_frames, crop, frame_size, curve=None,
                      near=None):
     """The flash's fall-off across the frame (CAL-004), measured on the
@@ -1013,12 +1096,15 @@ def _even_flat_areas(ps, lights, grey_stack, rgb_list, raw_frames, crop, frame_s
                 spread=planes["spread"], used=planes["used"], axes=list(planes["axes"]),
                 coef=planes["coef"].tolist(), disagree=disagree,
                 coverage=coverage(boxes, frame_size))
+
+
 def _flat_light_model(lights, radius, origin, h: int, w: int):
     """The light each lamp gives a flat, facing surface at stack pixels
     (xs, ys), as the near-field solve models it (photometric_stereo.
     solve_near_field_normals: lamps *radius* px from *origin*, 1 there)."""
     S = np.asarray(lights, np.float64) * float(radius)
     ox, oy = origin
+
     def model(xs, ys):
         X = np.stack([(np.asarray(xs) - (w - 1) / 2.0) - ox, ((h - 1) / 2.0 - np.asarray(ys)) - oy,
                       np.zeros(len(xs))], 1)
@@ -1026,6 +1112,8 @@ def _flat_light_model(lights, radius, origin, h: int, w: int):
         d2 = np.einsum("kmi,kmi->km", Lp, Lp)
         return Lp[..., 2] * float(radius) ** 2 / (d2 * np.sqrt(d2))     # n = +Z: the z part
     return model
+
+
 def region_box(crop, ref_size, full_size):
     """*crop* (drawn on an image *ref_size* (w, h), or on the photographs when
     None) in the photographs' pixels, *full_size* (w, h), inside the frame."""
@@ -1036,6 +1124,8 @@ def region_box(crop, ref_size, full_size):
     x1, x2 = sorted((int(round(x1 * sx)), int(round(x2 * sx))))
     y1, y2 = sorted((int(round(y1 * sy)), int(round(y2 * sy))))
     return max(0, x1), max(0, y1), min(fw, x2), min(fh, y2)
+
+
 def _even_strengths(ps, lights, grey_stack, rgb_list, raw_frames, curve=None):
     """Semi-calibrated (helio.core.robust_ps): each lamp's strength from the
     photographs, with the directions held, and every frame scaled to the
@@ -1068,6 +1158,8 @@ def _even_strengths(ps, lights, grey_stack, rgb_list, raw_frames, curve=None):
     _log.info(f"semi-calibrated: lamp strengths spread x{r['spread']:.2f} over {n} frames, "
               f"{r['used']} pixels, {r['iters']} rounds")
     return dict(grey_stack=gs, rgb_list=rl, **r)
+
+
 def _metal_aware(ps, engine, normals, flat_solve, flat_ref, L, h, w):
     """Where the surface shines, the normals solved again with ps.metal_solver
     and blended in (helio.core.robust_ps).  Returns (normals, mask uint8 or
@@ -1105,8 +1197,10 @@ def _metal_aware(ps, engine, normals, flat_solve, flat_ref, L, h, w):
     flat_n[idx] = part[:, 0]
     _log.info(f"metal-aware: {rec['share'] * 100:.1f}% of the surface re-solved with {solver}")
     return normals, (mask * 255).astype(np.uint8), rec
+
+
 def solve(req: SolveRequest, progress: Callable | None = None,
-          check: Callable[[], None] | None = None, ptm_only: bool = False):
+          check: Callable[[], None] | None = None, ptm_only: bool = False, dome_normals=None):
     """Run the whole solve.  Raises TooFewImages, CalibrationRequired or Cancelled."""
     progress = progress or (lambda *a, **k: None)
     check = check or (lambda: None)
@@ -1128,11 +1222,13 @@ def solve(req: SolveRequest, progress: Callable | None = None,
         progress = prof.wrap(progress)
     saved_strip = parallel.STRIP_BYTES
     try:
-        return _solve(req, progress, check, ps, prof, ptm_only, auto_tone)
+        return _solve(req, progress, check, ps, prof, ptm_only, auto_tone, dome_normals)
     finally:
         parallel.STRIP_BYTES = saved_strip
         if prof is not None:
             prof.emit()
+
+
 def _photo_size(paths):
     """(w, h) of the first readable photograph, from its header - no pixels read."""
     from helio.application.quick_look import _size
@@ -1141,11 +1237,15 @@ def _photo_size(paths):
         if sz:
             return sz
     return None
+
+
 def _announce(plan, progress):
     if plan.message:
         _log.warning(plan.message)
         progress(None, 0.0, plan.message)
-def _solve(req, progress, check, ps, prof, ptm_only=False, auto_tone=False):
+
+
+def _solve(req, progress, check, ps, prof, ptm_only=False, auto_tone=False, dome_normals=None):
     from helio.utils.memory_plan import describe_machine, plan_solve
     from helio.core.processing import (
         adaptive_light_weighting, apply_clahe_stack, apply_flat_correction_to_normals,
@@ -1154,6 +1254,7 @@ def _solve(req, progress, check, ps, prof, ptm_only=False, auto_tone=False):
         phase_align_stack,
         resize_to_common_shape, stack_quality_maps, trimmed_photometric_stereo)
     from helio.core.photometric_stereo import sfs_refinement
+
     work_scale, full_size, load_box = 1.0, None, None
     if req.frames is not None:
         res = list(req.frames)
@@ -1257,6 +1358,7 @@ def _solve(req, progress, check, ps, prof, ptm_only=False, auto_tone=False):
         rgb_list = [r[cy1:cy2, cx1:cx2] for r in rgb_list]
         h, w = grey_stack.shape[1], grey_stack.shape[2]
         crop = (cx1, cy1, cx2, cy2)
+
     # How the photographs were encoded (helio.core.tone_curve): their ICC profile's
     # curve, Adobe RGB's gamma 2.2 from the EXIF, or sRGB.  Read when decoding.
     from helio.core.tone_curve import capture_curve
@@ -1318,6 +1420,7 @@ def _solve(req, progress, check, ps, prof, ptm_only=False, auto_tone=False):
         except Exception:
             _log.debug("CLAHE skipped", exc_info=True)   # never abort the solve for it
     shifts = phase_align_stack(grey_stack, rgb_list) if ps.auto_align else None
+
     from helio.core.parallel import frames_median, frames_var
     albedo_rgb_full = frames_median(rgb_list).astype(np.uint8)
     rgb_list = None                    # nothing reads the colour frames after this: 4.4 GB freed
@@ -1333,8 +1436,11 @@ def _solve(req, progress, check, ps, prof, ptm_only=False, auto_tone=False):
     if ps.adaptive_light > 0.0 and L is not None:
         grey_stack = adaptive_light_weighting(grey_stack, L, ps.adaptive_light)
         flat_grey = grey_stack.reshape(len(grey_stack), -1).astype(np.float32)
+
     if ptm_only:                      # the same stack the fit below reads, and nothing else
-        return compute_ptm_hsh_coefficients(L, flat_grey)
+        return relight_coefficients(L, flat_grey, dome_normals, ps.relight_dome,
+                                    _relight_linear(ps, raw_frames), loo=False)[:2]
+
     # Linear light for the solve (FIX-010): a temporary copy, decoded from the
     # camera's sRGB unless the photos are RAW or declared linear.  Everything
     # made for looking at (albedo, PTM/HSH, fusion) stays on the stored values.
@@ -1378,6 +1484,7 @@ def _solve(req, progress, check, ps, prof, ptm_only=False, auto_tone=False):
         progress(None, 0.38, "Re-solving where the surface shines")
         normals, metal_mask, metal = _metal_aware(
             ps, engine, normals, flat_solve, None if solve_stack is grey_stack else flat_grey, L, h, w)
+
     reflectance = _reflectance(ps, req, raw_frames, solve_stack, L, normals, albedo_rgb_full)
     if ps.sfs_refine and L is not None and len(grey_stack) > 0:
         try:
@@ -1396,9 +1503,12 @@ def _solve(req, progress, check, ps, prof, ptm_only=False, auto_tone=False):
     if ps.invert_relief:
         from helio.core.invert_relief import invert_normals_inplace
         invert_normals_inplace(normals)
+
     progress(None, 0.4)
     check()
-    ptm_coeffs, hsh_coeffs = compute_ptm_hsh_coefficients(L, flat_grey)
+    progress("Fitting the relight (PTM, HSH)", 0.4)
+    ptm_coeffs, hsh_coeffs, relight_info = relight_coefficients(
+        L, flat_grey, normals, ps.relight_dome, _relight_linear(ps, raw_frames))
     # A machine the plan calls tight does not keep the coefficients: the previews are
     # made now and the fit is repeated if an export asks.  Plenty of memory: unchanged.
     ph, pw = proxy_dims(h, w)
@@ -1510,6 +1620,7 @@ def _solve(req, progress, check, ps, prof, ptm_only=False, auto_tone=False):
         lights_placed=(int(np.isfinite(np.asarray(req.light_positions, float)).all(axis=1).sum())
                        if req.light_positions is not None and (ps.near_field or engine == "Near-Field Attenuation")
                        else 0),
+        relight=relight_info,
         ambient=None if ambient_level is None else {"file": os.path.basename(ps.ambient_frame),
                                                     "level": round(float(ambient_level), 4)})
     del grey_stack, rgb_list, flat_grey

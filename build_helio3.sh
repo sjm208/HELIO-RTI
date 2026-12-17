@@ -80,6 +80,15 @@ if [ "${SKIP_APP:-0}" != "1" ]; then
         fi
     fi
 
+    # Tesseract for the batch's right way up: bundled by the spec when it is here, and
+    # then the self-test insists the built app has it.
+    if command -v tesseract >/dev/null 2>&1 && tesseract --list-langs 2>/dev/null | grep -qx osd; then
+        export HELIO_REQUIRE_TESSERACT=1
+    else
+        echo "WARNING: Tesseract with its osd model is not installed (brew install tesseract):"
+        echo "         the app is built without the batch's right-way-up reader."
+    fi
+
     echo "Running PyInstaller..."
     "$PYTHON" -m PyInstaller --noconfirm --clean --distpath "$DIST" --workpath "$WORK" \
         helio_qt.spec 2>&1 | tee "$WORK.log" | grep -E "^[0-9]+ (INFO|WARNING|ERROR): (Building|Build complete|Copying|.*ERROR)" || true

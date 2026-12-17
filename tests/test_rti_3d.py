@@ -90,6 +90,49 @@ def main():
     check("File ▸ Quick Export has Relight and 3D Viewer…",
           '"export.rti_3d", "Relight and 3D Viewer…"' in acts)
 
+    print("\nPCA maps in grey, and a quarter turn, in the browser viewers")
+    import base64
+    import cv2
+    import numpy as np
+    from helio.io.exporters import export_combined_rti_viewer_html
+    h, w = 120, 180
+    yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
+    n = np.dstack([np.zeros((h, w)), np.zeros((h, w)), np.ones((h, w))]).astype(np.float32)
+    alb = np.full((h, w, 3), 160, np.uint8)
+    vivid = np.dstack([xx / w, yy / h, 1 - xx / w]).astype(np.float32)
+    out = os.path.join(tempfile.mkdtemp(), "v.html")
+    export_combined_rti_viewer_html(out, n, alb, None, None, h, w, (0, 0, w, h), obj_id="t",
+                                    extra_layers=[("PCA 1", vivid), ("Multi-Light Fusion", vivid)])
+    page = open(out, encoding="utf-8").read()
+    block = re.search(r"BAKED=\[(.*?)\];", page, re.S).group(1)
+    pics = [cv2.imdecode(np.frombuffer(base64.b64decode(m), np.uint8), cv2.IMREAD_COLOR).astype(np.float32)
+            for m in re.findall(r"data:image/jpeg;base64,([A-Za-z0-9+/=]+)", block)]
+    chroma = [float(np.abs(p[..., 0] - p[..., 1]).mean() + np.abs(p[..., 1] - p[..., 2]).mean()) for p in pics]
+    check("a colourful PCA layer is shown in grey in the combined RTI viewer",
+          len(chroma) == 2 and chroma[0] < 2.0, chroma)
+    check("…while a layer that is colour (Multi-Light Fusion) keeps its colour",
+          len(chroma) == 2 and chroma[1] > 20.0, chroma)
+    pub = open(os.path.join(ROOT, "helio_qt", "publish.py"), encoding="utf-8").read()
+    check("the viewers' PCA layers are drawn in the grey view, not blended with the photograph",
+          'if eng.upper().startswith("PCA"):\n        return "Shading"' in pub)
+    check("combined RTI viewer (and the Relight tab): turn left and right buttons, T / Shift+T, "
+          "the light turned back onto the picture",
+          "rotView(-1)" in page and "rotView(1)" in page and "e.key==='t'" in page and "rlx=lx*Math.cos(ra)" in page)
+    from helio.application.export_web import write_webrti_html
+    d = tempfile.mkdtemp()
+    write_webrti_html(d, 180, 120)
+    wr = open(os.path.join(d, "index.html"), encoding="utf-8").read()
+    check("Web RTI viewer: the same turns", "rotView(-1)" in wr and "rotView(1)" in wr and "rlx=lx*Math.cos(ra)" in wr)
+    from helio.io.exporters import _build_web_viewer_html, _build_hf_normals_html
+    v3 = _build_web_viewer_html()
+    hf = _build_hf_normals_html()
+    check("3D viewer (and the 3D tab): turn left and right buttons on the picture, and T / Shift+T",
+          'id="turnbar"' in v3 and 'turnModel(-1)' in v3 and "turnModelOf(loadedModel" in v3 and "e.key==='t'" in v3)
+    check("fine-detail 3D viewer: the same, and R goes back to the opening view "
+          "(it had put the camera inside the model)",
+          'id="turnbar"' in hf and 'turnModel(-1)' in hf and "turnModelOf(loadedMesh" in hf
+          and "controls.reset()" not in hf and "openingView();" in hf)
+
 
 if __name__ == "__main__":
     main()

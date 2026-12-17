@@ -213,6 +213,33 @@ def _layer(src) -> str:
     return "Shading" if src.screen().layer == "Shading" else "Combined Colour"
 
 
+def _view_mode(src, eng: str, layer: str) -> str:
+    """Grey or colour for one view: a principal component is always grey (one value per
+    pixel); the shape views are grey when relief_grey is set (the batch's "Shape views
+    in grey"); every other view as the screen shows it."""
+    from helio.domain.registry import RELIEF_VIEWS
+    if eng.upper().startswith("PCA"):
+        return "Shading"
+    if src.shared.get("relief_grey") and eng in RELIEF_VIEWS:
+        return "Shading"
+    return layer
+
+
+def _lit(src, st: dict) -> dict:
+    """*st* with the light set for every view (views_light: azimuth, elevation),
+    when one is: the batch's light from a little off overhead, so shading reads."""
+    vl = src.shared.get("views_light")
+    if vl:
+        from helio.domain.view_controls import from_angles, light_settings
+        lit = light_settings(*from_angles(float(vl[0]), float(vl[1])))
+        if "hs_alt" in st:
+            # a hillshade (raking) view keeps its own low height: it adds a fixed ambient,
+            # so above about 58° a flat surface clips to white; it takes the direction only
+            lit.pop("hs_alt")
+        st = dict(st, **lit)
+    return st
+
+
 def _drawer(src, D):
     """draw(engine) at *D*'s full size, each view with its own settings."""
     from helio.application.render import composite, render
@@ -221,9 +248,10 @@ def _drawer(src, D):
     defaults = default_engine_settings()
 
     def draw(eng):
-        st = dict(src.engine_settings.get(eng) or defaults.get(eng) or default_engine_settings((eng,))[eng])
+        st = _lit(src, dict(src.engine_settings.get(eng) or defaults.get(eng)
+                            or default_engine_settings((eng,))[eng]))
         img = render(eng, D, st, D.h, D.w, False)
-        return composite(eng, img, D, st, D.h, D.w, False, view_mode=layer)
+        return composite(eng, img, D, st, D.h, D.w, False, view_mode=_view_mode(src, eng, layer))
     return draw
 
 
@@ -462,9 +490,11 @@ def _proxy_drawer(src, D):
     layer, defaults = _layer(src), default_engine_settings()
 
     def draw(eng):
-        st = dict(src.engine_settings.get(eng) or defaults.get(eng) or default_engine_settings((eng,))[eng])
+        st = _lit(src, dict(src.engine_settings.get(eng) or defaults.get(eng)
+                            or default_engine_settings((eng,))[eng]))
         img = render(eng, D, st, D.ph, D.pw, True)
-        return composite(eng, img, D, st, *np.asarray(img).shape[:2], True, view_mode=layer)
+        return composite(eng, img, D, st, *np.asarray(img).shape[:2], True,
+                         view_mode=_view_mode(src, eng, layer))
     return draw
 
 
@@ -538,7 +568,7 @@ def _rti_combined(src, out_dir):
     combined_rti_viewer(path, s.normals, s.albedo, s.roughness, s.spec_var, s.h, s.w, s.box,
                         src.name, [(k, s.layer(a)) for k, a in extra],
                         budget_mb=25.0 if rti_mb == EW_RTI_MB else (None if rti_mb is None else rti_mb),
-                        max_side=side)
+                        max_side=side, mm_per_px=src.mm_per_px or None)
     return [path]
 
 
@@ -562,7 +592,7 @@ def _rti_3d(src, out_dir):
         _words, rti_mb, side, total_mb, tiers = EW.rti_3d_size(src.shared)
         EW.combined_rti_viewer(rti, s.normals, s.albedo, s.roughness, s.spec_var, s.h, s.w,
                                s.box, src.name, [(k, s.layer(a)) for k, a in extra],
-                               budget_mb=rti_mb, max_side=side)
+                               budget_mb=rti_mb, max_side=side, mm_per_px=src.mm_per_px or None)
         with open(rti, encoding="utf-8") as f:
             rti_page = f.read()
         room = (float("inf") if total_mb is None else
@@ -620,7 +650,8 @@ def _openlime_hsh(src, out_dir):
     res = openlime_hsh_package(folder, src.images, r.light_matrix, normals=r.normals_full,
                                region=region_fraction(r.crop, r.base_w, r.base_h),
                                pixel_mm=src.mm_per_px or None, result_w=r.w, title=src.name,
-                               provenance_app=prov, white_balance=src.white_balance)
+                               provenance_app=prov, white_balance=src.white_balance,
+                               relight_dome=getattr(r.settings, "relight_dome", "auto"))
     _openlime_maps(src, res["dir"])
     return sorted(os.path.join(dp, f) for dp, _d, fs in os.walk(res["dir"]) for f in fs)
 
@@ -644,11 +675,13 @@ def _openlime_views(src, folder, maps):
     from helio.io import openlime_hsh as O
     with open(os.path.join(folder, "info.json"), encoding="utf-8") as f:
         info = json.load(f)
+    from helio.application.exports import openlime_views
+    only = openlime_views(src.shared)
     web = os.path.join(maps, "web")
     views = []
     for vid, label, name in OPENLIME_VIEWS:
         p = os.path.join(maps, name)
-        if not os.path.isfile(p):
+        if vid not in only or not os.path.isfile(p):
             continue
         img = cv2.imread(p, cv2.IMREAD_UNCHANGED)
         if img is None:
@@ -660,14 +693,15 @@ def _openlime_views(src, folder, maps):
                           z=round(float(info["width"]) / float(w), 6)))
     layout = "tarzoom" if os.path.isfile(os.path.join(folder, "plane_0.tzi")) else "image"
     has_normals = os.path.isfile(os.path.join(folder, "normals.tzi" if layout == "tarzoom" else "normals.jpg"))
-    brdf = _openlime_brdf(maps, web, float(info["width"]))
+    brdf = (_openlime_brdf(maps, web, float(info["width"]))
+            if {"relit_shine", "relit_clay"} & only else None)
     for name in ("sds_gloss_index.png", "sds_gloss_index_16bit.tif"):     # only the shine reads it
         try:
             os.remove(os.path.join(maps, name))
         except OSError:
             pass
     with open(os.path.join(folder, "index.html"), "w", encoding="utf-8") as f:
-        f.write(O.viewer_html(layout, has_normals, src.name, views, brdf))
+        f.write(O.viewer_html(layout, has_normals, src.name, views, brdf, only))
 
 
 def _openlime_brdf(maps, web, rti_w):
@@ -1503,6 +1537,9 @@ def processing_record(src: Source) -> dict:
         },
         "normal_computation": {"solver": ps.normal_engine, "shadow_threshold": ps.shadow_thresh,
                                "depth_smooth_passes": 0},
+        # PTM and HSH: from the photographs, or their gaps filled with a virtual dome
+        # (helio.core.relight_model); loo_* the leave-one-out error, steps of 255
+        "relight": dict(getattr(r, "relight", None) or {}),
         "depth_integration": {"engine": ps.depth_engine, "parabolic_correction": ps.parabolic_corr,
                               "object_alone": bool(getattr(ps, "mask_surround", False)),
                               "hp_normalisation_sigma": 25, "hp_percentile_clip": "1–99"},

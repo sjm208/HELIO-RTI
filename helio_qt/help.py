@@ -127,6 +127,34 @@ def _process():
               "rarely match, and a brighter one reads as the surface turning towards it. Flat "
               "areas and the grey patch measure the same thing on a known reference and are "
               "used instead when they are on."),
+        ("h", "Relight (PTM, HSH) from few lights"),
+        ("p", "RTI relighting fits each pixel's brightness to the light's direction: PTM with 6 "
+              "terms, HSH with 9. A fit from the photographs alone wants spare ones to average out "
+              "noise, shadows and highlights, and lights at more than one height: about 12 for PTM "
+              "and 20 for HSH. Photometric stereo needs far fewer (3 at the least, 6 to 12 is good), "
+              "because it relights from the surface's shape."),
+        ("p", "Process › Relight › Virtual dome, Automatic to start with, uses that shape where the "
+              "lights fall short: each pixel's direction, colour and shine, fitted to your "
+              "photographs, is lit from about sixty virtual lamps at 15, 30, 50 and 70 degrees and "
+              "overhead, and PTM and HSH are fitted to the real and the virtual pictures together, "
+              "the real ones counting three times as much. Near a real lamp each virtual picture "
+              "keeps that photograph's own shadows and reflections; far from every real lamp it is "
+              "the model alone. A copy stand with eight lamps in one ring then relights sensibly "
+              "from any direction, and the OpenLIME HSH export works from four photographs. With "
+              "enough lights, nothing changes."),
+        ("p", "The note under the choice says what the relight was made from and, once solved, how "
+              "closely each photograph is predicted from the others. The read-me and the paradata "
+              "say the same. Directions never photographed are estimated, not measured: the "
+              "relight is for looking, and measurements still come from the photometric-stereo "
+              "result. Always uses the dome whatever the lights; Never fits the photographs alone "
+              "(HSH then needs nine)."),
+        ("h", "The OpenLIME HSH viewer's views"),
+        ("p", "Publish › OpenLIME HSH viewer chooses what the viewer's Views menu offers beside "
+              "the relight, which is always there: normals, the relit shine and clay, colour, "
+              "specular, diffuse colour, cavity and the PCA. All, Relight only and Relight and "
+              "shape set the ticks at once. A view left out is not copied for the browser, so "
+              "the folder is smaller; its map is still saved in maps/. Every relightable view "
+              "follows the light as you drag it, and switching views keeps the light where it was."),
         ("h", "A region at full size"),
         ("p", "Process › Process a Region solves the box you draw from the photographs at full "
               "size, even when the whole capture was solved at a smaller working size, keeping "
@@ -267,8 +295,8 @@ def _quick():
                 "  USDZ for AR       ⌘⇧U   the relief for an iPhone or iPad: life size once a\n"
                 "                          scale is set; on a table or a wall\n"
                 "  This view               the view on screen, at full resolution\n"),
-        ("p", "File › Share › QR Code makes a code for a published viewer: on screen to scan, "
-              "or saved on a label."),
+        ("p", "File › Share › QR Code shows the code on screen to scan. Share a web export "
+              "from this Mac opens it on a phone on the same Wi-Fi."),
         ("p", "Heights are in millimetres only when a height scale has been measured; "
               "otherwise every package says they are relative."),
     ]
@@ -376,8 +404,16 @@ def _publish():
         ("p", "File › Batch Process Folders takes a parent folder with one subfolder of "
               "photographs per object. Each object finds its own chrome ball and is solved. "
               "Frames that shifted between shots are lined up first (Line up shifted frames, on to "
-              "start with). Then it is cropped round the object with a margin (10% of its shorter side to "
-              "start with), so the ball, the scale and the bare surround stay out. Every "
+              "start with). Then it is cropped round the object with an even margin (10% of its shorter "
+              "side to start with) on every side the photograph has room for; where the object runs "
+              "off the photograph's edge there is no room, and that side is cut at the edge. A ball "
+              "or scale beyond the margin stays out; one close beside the object is kept at the edge "
+              "of the picture rather than narrow the margin, unless Always leave the ball and scale "
+              "out is ticked. The views that show only the surface's shape (Ridge and Groove, "
+              "Exaggerated Shading, curvature, openness, the raking views and the like) are drawn in "
+              "grey, not tinted by the photograph (Shape views in grey, on to start with), and every "
+              "view is lit from a little off overhead: from 315°, the upper left, at 60° (Views lit "
+              "from). A raking view takes the direction but keeps its own low height. Every "
               "export you tick is then written to its own folder. An object whose ball cannot "
               "be found is skipped, and the report at the end lists it to shoot again or to "
               "give a light file. 3D models for Sketchfab ticks the Sketchfab package alone. It "
@@ -385,6 +421,26 @@ def _publish():
               "trim, texture size and files), so set those on one object first. They, the "
               "3D relief's choices and the Inspect surround are kept from one launch to the "
               "next. More formats, as in Publish lists every other format Publish writes."),
+        ("p", "Turn pages and bindings the right way up, by their writing (off to start with): "
+              "before each object is solved, a text reader (Tesseract, which comes with HELIO) "
+              "looks at the writing on it and says which way up it reads. A page or a lettered "
+              "binding photographed sideways or upside down is then solved and exported the right "
+              "way up, every map, model and viewer, with its lights turned with it; the "
+              "photographs themselves are not changed. The writing is read four times, at each "
+              "quarter turn, and the object is turned only when at least three readings agree and "
+              "are sure together. A cover with no lettering, writing too faint or worn to read, or "
+              "a coin, seal or symbol is left as photographed. The report says what was done to "
+              "each object, and why. On Windows, running HELIO from its source, install Tesseract "
+              "(the UB Mannheim installer) for the option to be offered."),
+        ("p", "HSH RTI for RelightLab and OpenLIME writes Publish's OpenLIME "
+              "HSH RTI for each object: colour HSH relighting, 27 coefficients, as RelightLab "
+              "writes it, tiled for OpenLIME, with a viewer that opens with a double-click. With "
+              "Relight (PTM, HSH): virtual dome on Automatic, an object with four or more "
+              "photographs gets it, the gaps filled from the surface's shape; on Never it needs "
+              "nine. An object with too few is solved and given its other exports, and the report "
+              "notes that its HSH was not made. It is not counted as a failure, so a resumed run "
+              "does not try it again. Its viewer offers the views ticked under OpenLIME HSH "
+              "viewer in Publish."),
         ("p", "Add folders… takes an object's own folder or a folder of objects, from any "
               "drive, as many times as you like; or drag folders in from the Finder. Save list… "
               "keeps the folders and exports ticked, to run again or carry on later. Check the "
@@ -393,6 +449,34 @@ def _publish():
               "or in one folder you choose: a subfolder per object, or arranged as the sources "
               "are. Each row shows how its object went. With Skip objects already exported, "
               "running the same list again carries on a run that was stopped."),
+        ("p", "Finding the ball takes two looks. The first finds a ball and reads each highlight. "
+              "The second, more careful, lines up frames the camera moved between, outlines every "
+              "chrome ball on all the photographs together (satin balls, two balls, a ball in a "
+              "dark corner), finds a second ball from the look of the first, and reads each soft "
+              "highlight away from the page's reflection. With two balls each frame's light is "
+              "their mean; where they disagree (one reads a reflection as the lamp) the clearer "
+              "highlight is kept. Its answer is used when it reads at least as many frames, and "
+              "the report says how many balls it found and how far they agree."),
+        ("p", "When the chrome ball shows no highlight in some photographs (a light from a side "
+              "the ball cannot reflect toward the camera), the batch leaves just those photographs "
+              "out and solves from the rest, as long as at least four, and at least half, show "
+              "one; the report names the frames left out. With fewer the object is skipped and "
+              "the report says how many showed a highlight."),
+        ("p", "The batch's formats are Publish's own, named as Publish names them: the "
+              "Combined viewer is the one file that relights the object and turns its 3D model; "
+              "its PCA maps are shown in grey, one value per pixel, and every browser viewer has a "
+              "pair of turn buttons, ⟲ 90° and ⟳ 90° (T and Shift+T), on the picture in the 3D views too, for an object shot on its side; "
+              "the Publication sheet is Publish's sheet. Every other Publish format is under "
+              "More formats. Each object's photographs and maps are let go of before the next is "
+              "read, and the batch's report (HELIO_batch_….log, beside the folders or in the "
+              "output folder) is written as it goes, with each object's solve and export times, "
+              "so a stopped run still leaves a record."),
+        ("p", "While a batch runs, the line above the buttons says which object it is on, "
+              "what that object is doing (finding the ball, each stage of the solve, each export "
+              "by name), how much of the whole batch is done, the time so far and, once it can "
+              "tell, the time left; the clock ticks every second, so a long step still shows the "
+              "batch is alive. The window's title shows the percentage too. Close only hides the "
+              "window while a batch runs: Batch Process Folders brings it back."),
         ("p", "3D model size. Texture files picks PNG (lossless, largest), JPEG colour maps "
               "(the normal map stays PNG) or JPEG, every map: the normal, occlusion and "
               "displacement maps and the model's own textures too, a fraction of the size. Keep "
@@ -468,7 +552,7 @@ def _tips():
                 "  Slow on a big capture     process a region (Process › Process a Region)\n"),
         ("h", "If something is broken"),
         ("p", "Help › Report a Problem writes a file describing your Mac, the project and the "
-              "tail of the diagnostic log, then opens a new issue on GitHub so you can attach it."),
+              "tail of the diagnostic log, then offers to email it."),
     ]
 
 
@@ -690,7 +774,7 @@ class ReportDialog(QDialog):
             b = button("Show the file", "outline")
             b.clicked.connect(self.reveal)
             row.addWidget(b)
-        b = button("Open an issue" if helio_help.SUPPORT_URL else "Open my email", "primary")
+        b = button("Open the form" if helio_help.SUPPORT_URL else "Open my email", "primary")
         b.clicked.connect(self.send)
         row.addWidget(b)
         lay.addLayout(row)

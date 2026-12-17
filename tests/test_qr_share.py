@@ -1,10 +1,10 @@
-"""The QR code a phone can open.
+"""The QR code a phone can open, and a web export shared to a phone.
 
 Offscreen, no capture needed.  An address pasted after https:// is mended,
-localhost and file paths are called out, and the code shows on screen and
-decodes to its address.
+localhost and file paths are called out, the code shows on screen and decodes
+to its address, and Share serves a folder's index.html.
 
-    python tests/test_qr_code.py
+    python tests/test_qr_share.py
 """
 import os
 import sys
@@ -30,9 +30,9 @@ def check(name, cond, detail=""):
 def main():
     import cv2
     print("=" * 60)
-    print("QR codes")
+    print("QR codes and sharing to a phone")
     print("=" * 60)
-    from helio.application.web_address import tidy_url
+    from helio.application.phone_share import Share, tidy_url
     check("a doubled https is undone", tidy_url("https://https://example.org/a")
           == ("https://example.org/a", ""))
     check("…a missing one is added", tidy_url("example.org/a b")[0] == "https://example.org/a%20b")
@@ -60,6 +60,18 @@ def main():
     check("a file path makes no code", d.code.pixmap().isNull() and "file" in d.status.text())
     d.close()
 
+    site = tempfile.mkdtemp(prefix="helio_share_")
+    with open(os.path.join(site, "index.html"), "w") as fh:
+        fh.write("<html><body>relief</body></html>")
+    import urllib.request
+    sh = Share(site, host="127.0.0.1")
+    try:
+        body = urllib.request.urlopen(sh.url, timeout=5).read().decode()
+    except Exception as ex:
+        body = str(ex)
+    sh.stop()
+    check("a web export is shared from this Mac, its index.html at the address",
+          "relief" in body and sh.url.endswith("/index.html"), body[:80])
     w.close()
     app.processEvents()
     print("\n" + "=" * 60)

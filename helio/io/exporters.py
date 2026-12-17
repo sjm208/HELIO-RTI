@@ -519,6 +519,9 @@ import io as _io
 import json as _json
 import math as _math
 import os as _os
+import struct as _struct
+import zipfile as _zfm
+from typing import Callable, Optional
 
 import cv2 as _cv2
 import numpy as _np
@@ -628,6 +631,7 @@ def _glb_textures_jpeg(glb_path: str, quality: int = 92) -> None:
     lossless and three to four times the size), and rebuild its binary chunk.
     A photograph's colour and a smooth normal map lose nothing visible at 90+,
     so the bytes saved go to a larger texture and a finer mesh instead."""
+    import io as _io
     import json as _js
     import struct as _st
     from PIL import Image as _Img
@@ -1033,11 +1037,11 @@ def export_3d_mesh(
                          _cv2.cvtColor(nm_obj, _cv2.COLOR_RGB2BGR))
 
             with open(_os.path.join(_dir, f"{_bn}.mtl"), "w") as _m:
-                _m.write("newmtl helio\nKa 1 1 1\nKd 1 1 1\nKs 0 0 0\n")
+                _m.write(f"newmtl helio\nKa 1 1 1\nKd 1 1 1\nKs 0 0 0\n")
                 _m.write(f"map_Kd {_bn}_albedo.png\nnorm {_bn}_normal.png\n")
 
             with open(filepath, "w") as _of:
-                _of.write("# Helio — Photometric Stereo 3D Export\n")
+                _of.write(f"# Helio — Photometric Stereo 3D Export\n")
                 _of.write(f"mtllib {_bn}.mtl\nusemtl helio\n")
                 _CHUNK = 50000
                 for _i0 in range(0, len(verts_final), _CHUNK):
@@ -1378,10 +1382,14 @@ kbd{display:inline-block;background:#1a1a2e;border:1px solid #444;border-radius:
   background:rgba(13,20,22,0.72);color:#dfe9e6;border:1px solid #2a3a3a;padding:4px 10px;border-radius:12px;
   font-size:12px;font-weight:600;z-index:15;pointer-events:none;}
 #objname:empty{display:none;}
+#turnbar{position:fixed;bottom:14px;left:50%;transform:translateX(-50%);display:flex;gap:6px;z-index:12;}
+#turnbar button{background:rgba(13,20,22,0.78);color:#dfe9e6;border:1px solid #2a3a3a;border-radius:14px;padding:5px 12px;font-size:13px;cursor:pointer;}
+#turnbar button:hover{background:rgba(30,50,50,0.9);}
 </style></head>
 <body>
 <canvas id="c"></canvas>
 <div id="objname">__OBJ_NAME__</div>
+<div id="turnbar"><button onclick="turnModel(-1)" title="Turn the model a quarter turn anticlockwise (Shift+T)">&#10226; 90&deg;</button><button onclick="turnModel(1)" title="Turn the model a quarter turn clockwise (T)">&#10227; 90&deg;</button></div>
 <button id="toggle" onclick="togglePanel()">&#9664; Controls</button>
 <div id="panel">
   <h2>Lighting</h2>
@@ -1427,6 +1435,7 @@ kbd{display:inline-block;background:#1a1a2e;border:1px solid #444;border-radius:
   <hr>
   <h2>Shortcuts</h2>
   <div class="krow"><span><kbd>R</kbd> Reset</span><span><kbd>S</kbd> Screenshot</span></div>
+  <div class="krow"><span><kbd>T</kbd> Turn right</span><span><kbd>&#8679;T</kbd> Turn left</span></div>
   <div class="krow"><span><kbd>F</kbd> Fit view</span><span><kbd>L</kbd> 360&deg; Sweep</span></div>
   <div class="krow"><span><kbd>&larr;</kbd><kbd>&rarr;</kbd> Azimuth</span><span><kbd>&uarr;</kbd><kbd>&darr;</kbd> Elevation</span></div>
   <div class="krow"><span><kbd>D</kbd> Deep Time</span><span><kbd>G</kbd> Grey / colour</span></div>
@@ -1486,6 +1495,20 @@ function homeView(){
   controls.update();
 }
 /* Pan: Space + drag, or Cmd / Ctrl + drag (OrbitControls), or the right button. */
+/* Turn 90°: the model a quarter turn on the table (about the axis the
+   camera looks down), about its own centre: T clockwise, Shift+T anticlockwise. */
+function turnModelOf(obj, after, dir){
+  if(!obj) return;
+  const b0=new THREE.Box3().setFromObject(obj).getCenter(new THREE.Vector3());
+  obj.rotateOnWorldAxis(new THREE.Vector3(0,0,1), -(dir||1)*Math.PI/2);
+  obj.updateMatrixWorld(true);
+  const b1=new THREE.Box3().setFromObject(obj).getCenter(new THREE.Vector3());
+  obj.position.add(b0.sub(b1));
+  if(after) after();
+}
+function turnModel(dir){ turnModelOf(loadedModel, homeView, dir); }
+window.turnModel=turnModel;
+window.addEventListener('keydown',e=>{if((e.key==='t'||e.key==='T')&&!e.metaKey&&!e.ctrlKey&&e.target.tagName!=='INPUT'){turnModel(e.shiftKey?-1:1);}});
 window.addEventListener('keydown',e=>{if(e.code==='Space'&&!e.repeat){
   controls.mouseButtons.LEFT=THREE.MOUSE.PAN;renderer.domElement.style.cursor='grab';e.preventDefault();}});
 window.addEventListener('keyup',e=>{if(e.code==='Space'){
@@ -1956,6 +1979,8 @@ body{overflow:hidden;background:#111;color:#eee;font-family:'Segoe UI',sans-seri
 h2{font-size:12px;color:#5df0c8;text-transform:uppercase;letter-spacing:1px;
   margin-bottom:8px;padding-bottom:4px;border-bottom:1px solid #1a6b5a;}
 .row{margin-bottom:9px;}
+.hbtn{background:#0d2e28;color:#cfe;border:1px solid #2a6b5e;border-radius:4px;padding:5px 10px;font-size:12px;cursor:pointer;margin-bottom:6px;}
+.hbtn:hover{background:#15453b;}
 label{display:block;font-size:11px;color:#8ecec4;margin-bottom:2px;}
 input[type=range]{width:100%;accent-color:#5df0c8;cursor:pointer;}
 .val{display:inline-block;font-size:11px;color:#5df0c8;float:right;}
@@ -1969,10 +1994,14 @@ hr{border:none;border-top:1px solid #1a2e2a;margin:8px 0;}
   background:rgba(13,20,22,0.72);color:#dfe9e6;border:1px solid #2a3a3a;padding:4px 10px;border-radius:12px;
   font-size:12px;font-weight:600;z-index:15;pointer-events:none;}
 #objname:empty{display:none;}
+#turnbar{position:fixed;bottom:14px;left:50%;transform:translateX(-50%);display:flex;gap:6px;z-index:12;}
+#turnbar button{background:rgba(13,20,22,0.78);color:#dfe9e6;border:1px solid #2a3a3a;border-radius:14px;padding:5px 12px;font-size:13px;cursor:pointer;}
+#turnbar button:hover{background:rgba(30,50,50,0.9);}
 </style></head>
 <body>
 <canvas id="c"></canvas>
 <div id="objname">__OBJ_NAME__</div>
+<div id="turnbar"><button onclick="turnModel(-1)" title="Turn the model a quarter turn anticlockwise (Shift+T)">&#10226; 90&deg;</button><button onclick="turnModel(1)" title="Turn the model a quarter turn clockwise (T)">&#10227; 90&deg;</button></div>
 <div id="badge">Helio &middot; HF geometry + PS normal map</div>
 <button id="toggle" onclick="togglePanel()">&#9664; Controls</button>
 <div id="panel">
@@ -2023,6 +2052,7 @@ hr{border:none;border-top:1px solid #1a2e2a;margin:8px 0;}
   <hr>
   <h2>Shortcuts</h2>
   <div class="krow"><span><kbd>R</kbd> Reset</span><span><kbd>S</kbd> Screenshot</span></div>
+  <div class="krow"><span><kbd>T</kbd> Turn right</span><span><kbd>&#8679;T</kbd> Turn left</span></div>
   <div class="krow"><span><kbd>F</kbd> Fit view</span><span></span></div>
   <div class="krow"><span><kbd>&larr;</kbd><kbd>&rarr;</kbd> Azimuth</span><span><kbd>&uarr;</kbd><kbd>&darr;</kbd> Elevation</span></div>
   <div class="note" style="margin-top:4px;">
@@ -2148,6 +2178,30 @@ window.addEventListener('resize',()=>{
   renderer.setSize(innerWidth,innerHeight);
 });
 
+/* Turn 90°: the model a quarter turn on the table (about the axis the
+   camera looks down), about its own centre: T clockwise, Shift+T anticlockwise. */
+function turnModelOf(obj, after, dir){
+  if(!obj) return;
+  const b0=new THREE.Box3().setFromObject(obj).getCenter(new THREE.Vector3());
+  obj.rotateOnWorldAxis(new THREE.Vector3(0,0,1), -(dir||1)*Math.PI/2);
+  obj.updateMatrixWorld(true);
+  const b1=new THREE.Box3().setFromObject(obj).getCenter(new THREE.Vector3());
+  obj.position.add(b0.sub(b1));
+  if(after) after();
+}
+function openingView(){
+  if(!loadedMesh) return;
+  const box=new THREE.Box3().setFromObject(loadedMesh);
+  box.getCenter(modelCenter);
+  controls.target.copy(modelCenter);
+  camera.position.set(modelCenter.x + modelSize*0.15, modelCenter.y - modelSize*0.3,
+                      modelCenter.z + modelSize*1.1);
+  camera.lookAt(modelCenter); controls.update();
+}
+function turnModel(dir){ turnModelOf(loadedMesh, openingView, dir); }
+window.turnModel=turnModel;
+window.addEventListener('keydown',e=>{if((e.key==='t'||e.key==='T')&&!e.metaKey&&!e.ctrlKey&&e.target.tagName!=='INPUT'){turnModel(e.shiftKey?-1:1);}});
+
 let lightAz=0, lightEl=30;
 function updateRaking(){
   const phi=THREE.MathUtils.degToRad(lightEl);
@@ -2231,7 +2285,7 @@ function takeScreenshot(){
 let shiftDown=false,dragging=false,dsx=0,dsy=0;
 window.addEventListener('keydown',e=>{
   if(e.key==='Shift'){shiftDown=true;controls.enabled=false;}
-  if(e.key==='r'||e.key==='R')controls.reset();
+  if((e.key==='r'||e.key==='R')&&!e.metaKey&&!e.ctrlKey)openingView();   // back to the opening view
   if((e.key==='f'||e.key==='F')&&loadedMesh){
     const b=new THREE.Box3().setFromObject(loadedMesh);
     const s=b.getSize(new THREE.Vector3()).length();
@@ -2866,6 +2920,7 @@ def export_combined_rti_viewer_html(
 
     Returns *out_path*.
     """
+    import io as _io
     import base64 as _b64
     import PIL.Image as _PIL
     import html
@@ -2924,6 +2979,11 @@ def export_combined_rti_viewer_html(
                 if a.ndim == 2:
                     a = cv2.cvtColor(a, cv2.COLOR_GRAY2RGB)
                 a = a[..., :3]
+                if str(_lbl).upper().startswith("PCA"):
+                    # one principal component is one number per pixel: shown in grey, as
+                    # its value, never through a colour map that reads as a material
+                    g = cv2.cvtColor(np.ascontiguousarray(a), cv2.COLOR_RGB2GRAY)
+                    a = cv2.cvtColor(g, cv2.COLOR_GRAY2RGB)
                 if a.shape[:2] != (h, w):
                     a = cv2.resize(a, (w, h), interpolation=cv2.INTER_AREA)
                 a = a[y1:y2, x1:x2]
@@ -3002,10 +3062,12 @@ def export_combined_rti_viewer_html(
         )
 
     if meta is not None:
-        ppmm = float(meta.get("scale_mmpx", 0) or 0)
+        ppmm = float(meta.get("scale_mmpx", 0) or 0)      # mm per solved pixel
     else:
         ppmm = 0.0
-    scale_note = f"{1/ppmm:.1f} px/mm" if ppmm > 0 else "uncalibrated"
+    # "uncalibrated" read as though the lights were: this is the size scale only,
+    # given in the viewer's own pixels (the picture may be shrunk to max_tex)
+    scale_note = f"{sc / ppmm:.1f} px/mm" if ppmm > 0 else "no scale set"
 
     if progress_cb is not None:
         progress_cb("Writing HTML viewer…", 0.85)
@@ -3102,9 +3164,11 @@ h3{{color:#4ade80;font-size:12px;margin-bottom:4px;letter-spacing:.4px}}
   <span id="zlbl">100%</span>
   <button onclick="doZoom(1)">&#43;</button>
   <button onclick="resetView()" style="font-size:10px">Reset</button>
+  <button onclick="rotView(-1)" title="Turn the picture a quarter turn anticlockwise (Shift+T)" style="font-size:10px">&#10226; 90&deg;</button>
+  <button id="rotbtn" onclick="rotView(1)" title="Turn the picture a quarter turn clockwise (T)" style="font-size:10px">&#10227; 90&deg;</button>
 </div>
 <div id="titlebar">{obj_id}</div>
-<div id="hint">Drag dome = relight · Scroll = zoom · Space+drag = pan · Dbl-click = reset</div>
+<div id="hint">Drag dome = relight · Scroll = zoom · Space+drag = pan · T / Shift+T = turn right / left · Dbl-click = reset</div>
 <script>
 var DW={dw}, DH={dh};
 var cv=document.getElementById('cv');
@@ -3198,7 +3262,7 @@ mkTex('{nrm_b64}',1,'uN');
 mkTex('{rgh_b64}',2,'uR');
 mkTex('{sp_b64}', 3,'uS');
 
-var lx=0,ly=0,lz=1,mode=0,zoom=1,panX=0,panY=0;
+var lx=0,ly=0,lz=1,mode=0,zoom=1,panX=0,panY=0,rot=0;
 var spaceDown=false,panDrag=false,dX=0,dY=0,pX0=0,pY0=0;
 
 var dome=document.getElementById('dome');
@@ -3246,7 +3310,9 @@ function setElev(v){{setLight(Math.atan2(lx,ly),parseFloat(v)*Math.PI/180);}}
 function setAz(v){{setLight(parseFloat(v)*Math.PI/180,Math.asin(Math.min(1,Math.abs(lz))));}}
 function rdr(){{
   gl.viewport(0,0,DW,DH); gl.useProgram(pg);
-  gl.uniform3f(uL_,lx,ly,lz); gl.uniform1f(uM_,mode);
+  // the dome is the screen's: with the picture turned, its light is turned back onto it
+  var ra=rot*Math.PI/2,rlx=lx*Math.cos(ra)-ly*Math.sin(ra),rly=lx*Math.sin(ra)+ly*Math.cos(ra);
+  gl.uniform3f(uL_,rlx,rly,lz); gl.uniform1f(uM_,mode);
   gl.uniform1f(uM2_,mode2); gl.uniform1f(uSplit_,splitAt);
   gl.uniform1f(uBr_,parseFloat(document.getElementById('sBr').value));
   gl.uniform1f(uCo_,parseFloat(document.getElementById('sCo').value));
@@ -3303,7 +3369,17 @@ function toggleSweep(){{
     var v=(parseFloat(s.value)+4)%360;
     s.value=String(v); setAz(v);}},70);}}
 function setZL(){{document.getElementById('zlbl').textContent=Math.round(zoom*100)+'%';}}
-function applyT(){{setZL();cv.style.transform='scale('+zoom+') translate('+panX/zoom+'px,'+panY/zoom+'px)';}}
+function rotFit(){{
+  // a quarter turn swaps the picture's width and height: refit it to the window
+  if(rot%2===0)return 1;
+  var w=document.getElementById('wrap'),W=w.clientWidth,H=w.clientHeight,cw=cv.offsetWidth,ch=cv.offsetHeight;
+  if(!cw||!ch)return 1;
+  return Math.min(W/ch,H/cw)/Math.min(W/cw,H/ch);
+}}
+function applyT(){{setZL();cv.style.transform='scale('+zoom+') translate('+panX/zoom+'px,'+panY/zoom+'px) rotate('+(rot*90)+'deg) scale('+rotFit()+')';}}
+function rotView(d){{rot=(rot+(d||1)+4)%4;applyT();rdr();}}
+window.addEventListener('keydown',function(e){{if((e.key==='t'||e.key==='T')&&!e.metaKey&&!e.ctrlKey&&e.target.tagName!=='INPUT'){{rotView(e.shiftKey?-1:1);}}}});
+window.addEventListener('resize',applyT);
 function doZoom(d){{zoom=Math.max(.1,Math.min(20,zoom*Math.pow(1.25,d)));applyT();}}
 function resetView(){{zoom=1;panX=0;panY=0;setLight(315*Math.PI/180,45*Math.PI/180);applyT();}}
 function exportPNG(){{rdr();var a=document.createElement('a');a.download='RTI_export.png';a.href=cv.toDataURL('image/png');a.click();}}
@@ -3360,7 +3436,7 @@ function setLayer(i){{
 function clearLayer(){{}}
 window.setLayer=setLayer;
 window.setMode=setMode;window.setElev=setElev;window.setAz=setAz;
-window.doZoom=doZoom;window.resetView=resetView;window.upd=upd;window.exportPNG=exportPNG;
+window.doZoom=doZoom;window.resetView=resetView;window.rotView=rotView;window.upd=upd;window.exportPNG=exportPNG;
 // These are called from onclick/onchange attributes, which resolve in the
 // global scope — everything here lives inside init()'s closure, so a
 // handler that is not exported fails with "not defined" the first time a
@@ -3399,6 +3475,7 @@ def export_normalmap_rti_viewer_html(
 
     Returns the path to *index.html*.
     """
+    import io as _io
     import base64 as _b64
     import PIL.Image as _PIL
     import html
@@ -3445,7 +3522,7 @@ def export_normalmap_rti_viewer_html(
         ppmm = float(meta.get("scale_mmpx", 0) or 0)
     else:
         ppmm = 0.0
-    scale_note = f"{1/ppmm:.1f} px/mm" if ppmm > 0 else "uncalibrated"
+    scale_note = f"{1/ppmm:.1f} px/mm" if ppmm > 0 else "no scale set"
 
     if progress_cb is not None:
         progress_cb("Writing viewer HTML…", 0.85)

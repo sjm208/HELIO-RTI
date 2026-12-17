@@ -9,18 +9,20 @@ is the real one and nothing pretends to work.
 from __future__ import annotations
 
 import math
+import os
 
 from PySide6.QtCore import QSize, Qt
-from PySide6.QtWidgets import (QCheckBox, QComboBox, QGridLayout, QHBoxLayout, QPushButton,
-                               QListWidget, QListWidgetItem, QScrollArea,
-                               QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QCheckBox, QComboBox, QGridLayout, QHBoxLayout, QLabel, QPushButton,
+                               QListWidget, QListWidgetItem, QProgressBar, QScrollArea,
+                               QStackedWidget, QVBoxLayout, QWidget)
 
+from helio_qt import icons
 from helio_qt.publish_catalog import DESTINATIONS, PRESETS
 
 # Ticked when Publish first opens: nothing; you tick what you need, or pick a preset.
 DEFAULT_FORMATS: tuple[str, ...] = ()
-from helio_qt.state import CLASSIC
-from helio_qt.widgets import (Card, button, fit_list, label,
+from helio_qt.state import CLASSIC, NEED_LIGHTS, NEED_SOLVE
+from helio_qt.widgets import (Card, FrameList, LightDome, Viewport, button, fit_list, label,
                               panel, rule)
 
 SIDE_W, INSPECTOR_W = 300, 320
@@ -242,6 +244,7 @@ class PublishWorkspace(Workspace):
         self.rti3d_size.chosen.connect(lambda k: self._set_export("rti3d_size", k))
         rl.addWidget(self.rti3d_size)
         il.addWidget(self.rti3d_box)
+        self._build_openlime_box(il)
         self.mesh_box = QWidget()
         mb = QVBoxLayout(self.mesh_box)
         mb.setContentsMargins(0, 0, 0, 0)
@@ -312,6 +315,7 @@ class PublishWorkspace(Workspace):
 
     def _build_model_options(self, mb):
         """What the model files are made for: textures, solid and colour."""
+        from PySide6.QtWidgets import QCheckBox
         from helio.application.exports import MESH_TARGETS
         from helio_qt.controls import Segmented
         mb.addWidget(label("Made for", "secondary"))
@@ -363,6 +367,60 @@ class PublishWorkspace(Workspace):
         self.win.shared["tex_jpeg_all"] = int(k == "2")
         self._set_export("tex_jpeg", int(k != "0"))
 
+    def _build_openlime_box(self, il):
+        """Which views the OpenLIME HSH viewer offers beside its relight (always there)."""
+        from helio.application.exports import OPENLIME_VIEW_CHOICES
+        self.openlime_box = QWidget()
+        ol = QVBoxLayout(self.openlime_box)
+        ol.setContentsMargins(0, 0, 0, 0)
+        ol.setSpacing(4)
+        ol.addWidget(label("OPENLIME HSH VIEWER", "heading"))
+        ol.addWidget(label("Views in its menu, beside the relight (always there)", "secondary", wrap=True))
+        row = QHBoxLayout()
+        for key, text in (("all", "All"), ("none", "Relight only"), ("shape", "Relight and shape")):
+            b = button(text, "quiet")
+            b.clicked.connect(lambda _c=False, k=key: self._openlime_preset(k))
+            row.addWidget(b)
+        row.addStretch(1)
+        ol.addLayout(row)
+        grid = QGridLayout()
+        grid.setContentsMargins(0, 0, 0, 0)
+        grid.setHorizontalSpacing(10)
+        grid.setVerticalSpacing(2)
+        self.openlime_chk = {}
+        for i, (key, text) in enumerate(OPENLIME_VIEW_CHOICES):
+            c = QCheckBox(text)
+            c.toggled.connect(lambda _on: self._openlime_changed())
+            grid.addWidget(c, i // 2, i % 2)
+            self.openlime_chk[key] = c
+        ol.addLayout(grid)
+        ol.addWidget(label("A view left out is not copied for the browser, so the folder is smaller; "
+                           "its map is still saved in maps/. Batch uses this choice too.",
+                           "caption", wrap=True))
+        ol.addWidget(rule())
+        il.addWidget(self.openlime_box)
+
+    def _openlime_preset(self, key):
+        if key == "shape":
+            key = "normals,relit_shine,relit_clay"
+        self.win.shared["openlime_views"] = key
+        self._refresh_openlime()
+        self.refresh()
+
+    def _openlime_changed(self):
+        from helio.application.exports import OPENLIME_VIEW_CHOICES
+        on = [k for k, _t in OPENLIME_VIEW_CHOICES if self.openlime_chk[k].isChecked()]
+        self.win.shared["openlime_views"] = ("all" if len(on) == len(OPENLIME_VIEW_CHOICES)
+                                             else ",".join(on) if on else "none")
+
+    def _refresh_openlime(self):
+        from helio.application.exports import openlime_views
+        only = openlime_views(self.win.shared)
+        for k, c in self.openlime_chk.items():
+            c.blockSignals(True)
+            c.setChecked(k in only)
+            c.blockSignals(False)
+
     def _set_export(self, key, value):
         """A model choice Publish keeps for itself (never sent to the 3D viewer)."""
         self.win.shared[key] = value
@@ -397,6 +455,7 @@ class PublishWorkspace(Workspace):
 
     # ── the publication sheet's choices ────────────────────────────────
     def _build_sheet_box(self, il):
+        from PySide6.QtWidgets import QCheckBox
         self.sheet_box = QWidget()
         sb = QVBoxLayout(self.sheet_box)
         sb.setContentsMargins(0, 0, 0, 0)
@@ -873,6 +932,8 @@ class PublishWorkspace(Workspace):
         self.mesh_box.setVisible(bool(mesh_keys))
         self.rti3d_box.setVisible(bool({"rti_3d", "rti_combined"} & set(self.chosen())))
         self.rti3d_size.set_current(str(sh.get("rti3d_size", "email")))
+        self.openlime_box.setVisible("openlime_hsh" in set(self.chosen()))
+        self._refresh_openlime()
         self._refresh_sheet()
         step = int(sh.get("export_step", 1) or 1)
         self.mesh_density.set_current(str(step) if step in (1, 2, 4, 8) else "")

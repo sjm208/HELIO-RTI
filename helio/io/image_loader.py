@@ -3,6 +3,7 @@ Image loading / processing / headless-render helpers.
 """
 
 from __future__ import annotations
+from typing import Optional
 import logging
 import numpy as np
 
@@ -10,6 +11,16 @@ _log = logging.getLogger(__name__)
 
 
 def load_and_process_single(path):
+    """Read one capture frame. Returns ``(rgb_uint8, grey_float32)``, turned
+    when the batch has set a turn for *path* (helio.io.frame_turn)."""
+    rgb, grey = _load_single(path)
+    if rgb is None:
+        return rgb, grey
+    from .frame_turn import apply
+    return apply(path, rgb), apply(path, grey)
+
+
+def _load_single(path):
     """Read one capture frame. Returns ``(rgb_uint8, grey_float32)``.
 
     Raw files are decoded linearly (see `helio.io.raw_loader`) and the extra

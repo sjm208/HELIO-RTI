@@ -21,13 +21,15 @@ Check each one before believing it.
 """
 import os
 import re
+import sys
+from collections import defaultdict
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SOURCES = []
 for base, dirs, files in os.walk(ROOT):
     dirs[:] = [d for d in dirs
                if d not in {"dist", "dist_intel", "build", "build_intel",
-                            "__pycache__", ".git", "tests", "tools"}]
+                            "__pycache__", ".git", "tests", "tools", "help_images"}]
     for f in files:
         if f.endswith(".py"):
             SOURCES.append(os.path.join(base, f))

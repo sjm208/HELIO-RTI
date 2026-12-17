@@ -24,10 +24,20 @@ def _grey8(picture) -> np.ndarray:
     return np.clip(a / hi * 255.0, 0, 255).astype(np.uint8)
 
 
-def object_box(picture, margin_pct: float = DEFAULT_MARGIN_PCT, *, side: int = 1200) -> dict | None:
+KEEP_MARGIN = 0.75               # a side is not pulled in past this share of its margin to leave a thing out
+
+
+def object_box(picture, margin_pct: float = DEFAULT_MARGIN_PCT, *, side: int = 1200,
+               always_leave_out: bool = False) -> dict | None:
     """{"box": (x1, y1, x2, y2) to crop to, "object": the object's own box,
-    "left_out": how many other things (ball, scale) were kept outside},
-    in *picture*'s pixels; None when no object stands out from the surround."""
+    "left_out": how many other things (ball, scale) were kept outside,
+    "kept_in": how many lie in the margin because leaving them out would have
+    cut it below KEEP_MARGIN of its width}, in *picture*'s pixels; None when no
+    object stands out from the surround.
+
+    The margin comes first: every side gets it where the photograph has room.
+    A ball or scale in it is left out only when that costs a quarter of the
+    margin or less; *always_leave_out* leaves it out whatever it costs."""
     import cv2
     g = _grey8(picture)
     H, W = g.shape
@@ -89,7 +99,7 @@ def object_box(picture, margin_pct: float = DEFAULT_MARGIN_PCT, *, side: int = 1
     pad = margin_pct / 100.0 * min(ow, oh)
     box = [max(0.0, ob[0] - pad), max(0.0, ob[1] - pad), min(float(w), ob[2] + pad),
            min(float(h), ob[3] + pad)]
-    left_out = 0
+    left_out = kept_in = 0
     for i in range(1, n):
         if i in parts or stats[i, cv2.CC_STAT_AREA] < 0.0004 * h * w:
             continue
@@ -114,9 +124,13 @@ def object_box(picture, margin_pct: float = DEFAULT_MARGIN_PCT, *, side: int = 1
             return (bb[2] - bb[0]) * (bb[3] - bb[1])
         side_i, v = max(cands, key=area_after)
         gap = max(1.0, 0.004 * max(h, w))
-        box[side_i] = max(v - gap, ob[side_i]) if side_i in (2, 3) else min(v + gap, ob[side_i])
+        new = max(v - gap, ob[side_i]) if side_i in (2, 3) else min(v + gap, ob[side_i])
+        if not always_leave_out and abs(new - ob[side_i]) < KEEP_MARGIN * pad:
+            kept_in += 1                     # the margin is worth more than leaving it out
+            continue
+        box[side_i] = new
         left_out += 1
     inv = 1.0 / k
     full = lambda bb: (int(max(0, round(bb[0] * inv))), int(max(0, round(bb[1] * inv))),
                        int(min(W, round(bb[2] * inv))), int(min(H, round(bb[3] * inv))))
-    return {"box": full(box), "object": full(ob), "left_out": left_out}
+    return {"box": full(box), "object": full(ob), "left_out": left_out, "kept_in": kept_in}

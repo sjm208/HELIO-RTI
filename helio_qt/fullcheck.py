@@ -307,6 +307,7 @@ class Dialogs:
         self.save_dir = scratch
 
     def install(self):
+        from PySide6.QtCore import QUrl
         from PySide6.QtGui import QColor, QDesktopServices
         from PySide6.QtWidgets import (QApplication, QColorDialog, QDialog, QFileDialog, QInputDialog,
                                        QMenu, QMessageBox)
@@ -453,6 +454,7 @@ def _close_extras(app, w):
 
 def _load_capture(R, app, w, dlg, args):
     """Your session, your photographs (and lights), or a made capture, into the window."""
+    from helio.io import session as SE
     if args.session:
         with R.check("solve", f"open the session {os.path.basename(args.session)}"):
             ok = w.load_session_file(args.session, asked=True)
@@ -564,6 +566,7 @@ def _image_problems(img, name=""):
 
 
 def part_views(R, app, w, dlg, trap, args):
+    import copy
     import numpy as np
     from helio.application.viewing import Display, DETAIL_SKIP, detail_image, screen_image
     from helio.core import parallel
@@ -1142,7 +1145,7 @@ def build_markdown(rows, meta, args, wall, crashes):
     L.append("# Helio full check\n")
     L.append(f"{datetime.datetime.now().isoformat(timespec='seconds')} · {wall / 60:.1f} min · "
              f"**{counts[OK]} ok · {counts[FAIL]} FAIL · {counts[WARN]} warn · {counts[SKIP]} skipped**\n")
-    L.append("## Summary to paste into an issue\n")
+    L.append("## Paste this to Claude\n")
     L.append("```")
     L.append(f"Helio full check — {counts[FAIL]} failures, {counts[WARN]} warnings, {counts[OK]} ok")
     for k in ("python", "platform", "kernels", "opengl", "machine", "capture", "photographs", "solve"):
@@ -1278,7 +1281,7 @@ def main(argv=None):
     print(f"Done in {(time.time() - t0) / 60:.1f} min: {sum(r['status'] == OK for r in rows)} ok, {n_fail} FAIL, "
           f"{sum(r['status'] == WARN for r in rows)} warnings, {sum(r['status'] == SKIP for r in rows)} skipped")
     print(f"Report: {os.path.join(args.out, 'REPORT.md')}")
-    print("Open it and paste the summary block into an issue; "
+    print("Open it and paste the block under 'Paste this to Claude' back to me; "
           f"the screenshots are in {os.path.join(args.out, 'screenshots')}")
     return 1 if n_fail else 0
 

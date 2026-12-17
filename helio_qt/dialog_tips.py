@@ -88,7 +88,8 @@ TIPS: dict[str, dict[str, str]] = {
         "Open on Sketchfab": "Open the uploaded model in your browser.",
     },
     "QR code": {
-        "Address to encode": "The web address the QR code opens: where the viewer is published.",
+        "Address to encode": "The web address the QR code opens: a published viewer, or this Mac's "
+                             "address for phones on the same Wi-Fi.",
         "Save QR code…": "Save the QR code, on a card naming the object, its institution and scale.",
     },
     "Embed snippet": {
@@ -212,7 +213,7 @@ TIPS: dict[str, dict[str, str]] = {
     },
     "Report a problem": {
         "Open my email": "Start an e-mail to Helio's support; attach the report file to it.",
-        "Open an issue": "Open a new GitHub issue in your browser; attach the report file to it.",
+        "Open the form": "Open the support form in your browser.",
         "Show the file": "Show the report in the Finder.",
     },
 }

@@ -101,8 +101,10 @@ def write_webrti_html(folder_path, w, h):
         "<span id='zlbl'>100%</span>"
         "<button onclick='doZoom(1)'>&#43;</button>"
         "<button onclick='resetView()' style='font-size:10px'>Reset</button>"
+        "<button onclick='rotView(-1)' title='Turn the picture a quarter turn anticlockwise (Shift+T)' style='font-size:10px'>&#10226; 90&deg;</button>"
+        "<button onclick='rotView(1)' title='Turn the picture a quarter turn clockwise (T)' style='font-size:10px'>&#10227; 90&deg;</button>"
         "</div>"
-        "<div id='hint'>Move mouse over image to relight &middot; Scroll = zoom &middot; Space+drag = pan</div>"
+        "<div id='hint'>Move mouse over image to relight &middot; Scroll = zoom &middot; Space+drag = pan &middot; T / Shift+T = turn right / left</div>"
         "<script>\n"
         "var IW=__W__,IH=__H__;\n"
         "var MAX_CV=4096,_cs=Math.min(1,MAX_CV/Math.max(IW,IH));\n"
@@ -172,7 +174,7 @@ def write_webrti_html(folder_path, w, h):
         "mkTex('albedo.jpg',0,'uA'); mkTex('normals.png',1,'uN');\n"
         "mkTex('roughness.png',2,'uR'); mkTex('specular.png',3,'uS');\n"
         "var lx=0,ly=0,lz=1;\n"
-        "var mode=0,zoom=1,panX=0,panY=0;\n"
+        "var mode=0,zoom=1,panX=0,panY=0,rot=0;\n"
         "var spaceDown=false,panDrag=false,dX=0,dY=0,pX0=0,pY0=0;\n"
         "// ── Dome ──────────────────────────────────────────────────────\n"
         "var dome=document.getElementById('dome');\n"
@@ -217,7 +219,11 @@ def write_webrti_html(folder_path, w, h):
         "dome.addEventListener('touchend',function(){dDrag=false;});\n"
         "// ── Zoom / Pan ────────────────────────────────────────────────\n"
         "function setZL(){document.getElementById('zlbl').textContent=Math.round(zoom*100)+'%';}\n"
-        "function applyT(){setZL();cv.style.transform='scale('+zoom+') translate('+panX/zoom+'px,'+panY/zoom+'px)';}\n"
+        "function rotFit(){if(rot%2===0)return 1;var w=document.getElementById('wrap'),W=w.clientWidth,H=w.clientHeight,cw=cv.offsetWidth,ch=cv.offsetHeight;if(!cw||!ch)return 1;return Math.min(W/ch,H/cw)/Math.min(W/cw,H/ch);}\n"
+        "function applyT(){setZL();cv.style.transform='scale('+zoom+') translate('+panX/zoom+'px,'+panY/zoom+'px) rotate('+(rot*90)+'deg) scale('+rotFit()+')';}\n"
+        "function rotView(d){rot=(rot+(d||1)+4)%4;applyT();if(typeof rdr==='function')rdr();}\n"
+        "window.rotView=rotView;window.addEventListener('resize',applyT);\n"
+        "document.addEventListener('keydown',function(e){if((e.key==='t'||e.key==='T')&&!e.metaKey&&!e.ctrlKey&&e.target.tagName!=='INPUT'){rotView(e.shiftKey?-1:1);}});\n"
         "document.addEventListener('keydown',function(e){if(e.code==='Space'){spaceDown=true;e.preventDefault();}});\n"
         "document.addEventListener('keyup',function(e){if(e.code==='Space'){spaceDown=false;panDrag=false;}});\n"
         "document.getElementById('wrap').addEventListener('wheel',function(e){e.preventDefault();zoom=Math.max(.1,Math.min(20,zoom*(e.deltaY<0?1.12:1/1.12)));applyT();},{passive:false});\n"
@@ -228,7 +234,8 @@ def write_webrti_html(folder_path, w, h):
         "// ── Render ────────────────────────────────────────────────────\n"
         "function rdr(){\n"
         "  gl.viewport(0,0,DW,DH); gl.useProgram(pg);\n"
-        "  gl.uniform3f(uL_,lx,ly,lz); gl.uniform1f(uM_,mode);\n"
+        "  var ra=rot*Math.PI/2,rlx=lx*Math.cos(ra)-ly*Math.sin(ra),rly=lx*Math.sin(ra)+ly*Math.cos(ra);\n"
+        "  gl.uniform3f(uL_,rlx,rly,lz); gl.uniform1f(uM_,mode);\n"
         "  gl.uniform1f(uBr_,parseFloat(document.getElementById('sBr').value));\n"
         "  gl.uniform1f(uCo_,parseFloat(document.getElementById('sCo').value));\n"
         "  gl.uniform1f(uGa_,parseFloat(document.getElementById('sGa').value));\n"
@@ -321,7 +328,7 @@ def webrti(D, out_dir: str, hybrid_rgb=None, *, obj_id: str = "", mm_per_px=None
         "z_mm_per_unit": float(zmm) if zmm else None,
         "calibration_note": (f"XY: {float(mm) * 1000:.2f} µm/px, Z: {float(zmm):.6f} mm per pixel of height"
                              if (mm and zmm) else
-                             f"XY: {float(mm) * 1000:.2f} µm/px" if mm else "uncalibrated"),
+                             f"XY: {float(mm) * 1000:.2f} µm/px" if mm else "no scale set"),
         "helio_normal_engine": normal_engine, "helio_depth_engine": depth_engine,
         "helio_object_id": obj_id}
     ip = os.path.join(out_dir, "info.json")
@@ -396,7 +403,7 @@ def relight_package(out_dir: str, ptm_coeffs, albedo, lights, h: int, w: int, im
 def openlime_hsh_package(out_dir: str, images, lights, *, normals=None, region=None,
                          layout: str = "tarzoom", pixel_mm=None, result_w: int | None = None,
                          title: str = "", provenance_app=None, progress=None,
-                         white_balance=None) -> dict:
+                         white_balance=None, relight_dome: str = "auto") -> dict:
     """RGB HSH (27 coefficients) for OpenLIME and RelightLab, fitted from the
     photographs themselves at full size, as relight-cli -b hsh -p 27 does;
     tarzoom tiles by default, with HELIO's normals as the normals plane.
@@ -407,8 +414,12 @@ def openlime_hsh_package(out_dir: str, images, lights, *, normals=None, region=N
     paths = list(images or [])
     if lights is None or not paths or len(lights) != len(paths):
         raise NothingToExport("This needs the photographs and one light for each.")
-    if len(paths) < 9:
-        raise NothingToExport("HSH needs at least nine photographs.")
+    dome_ok = normals is not None and relight_dome != "never"
+    if len(paths) < (4 if dome_ok else 9):
+        raise NothingToExport(
+            f"HSH needs nine or more photographs; this has {len(paths)}."
+            + (" With four or more, Helio can fill the gaps with a virtual dome (Process › "
+               "Relight)." if normals is not None and len(paths) >= 4 else ""))
     first = source_frame(paths[0], region)
     if first is None:
         raise NothingToExport(f"Could not read {paths[0]}.")
@@ -431,7 +442,7 @@ def openlime_hsh_package(out_dir: str, images, lights, *, normals=None, region=N
     if pixel_mm and result_w:
         px = float(pixel_mm) * float(result_w) / float(w)
     res = openlime_hsh.export(out_dir, read, L, h, w, normals=normals, layout=layout,
-                              pixel_mm=px, title=title, progress=progress)
+                              pixel_mm=px, title=title, progress=progress, relight_dome=relight_dome)
     if provenance_app is not None:
         from helio.io.provenance import write_provenance
         write_provenance(provenance_app, out_dir)
@@ -456,7 +467,7 @@ def iiif_manifest(path: str, *, obj_id: str, w: int, h: int, n_images: int, ligh
         scale_note = f"{w * mm_per_px:.1f} × {h * mm_per_px:.1f} mm"
         scale_xyz = [round(mm_per_px, 6)] * 3
     else:
-        scale_note = "uncalibrated (draw scale bar to add physical dimensions)"
+        scale_note = "no scale set (draw a scale bar to add physical dimensions)"
         scale_xyz = None
     lights_ann = []
     if lights is not None:
@@ -629,15 +640,17 @@ COMBINED_BAKE = ("PCA 1", "PCA 2", "PCA 3")
 
 def combined_rti_viewer(out: str, normals, albedo, roughness, spec_var, h: int, w: int,
                         crop_box, obj_id: str, extra_layers=(), budget_mb: float | None = None,
-                        max_side: int = 4096) -> tuple[float, int]:
+                        max_side: int = 4096, mm_per_px: float | None = None) -> tuple[float, int]:
     """The one-file combined RTI viewer.  With *budget_mb* (an e-mail
     attachment, 25 MB) the textures step down 4096 → 768 px until it fits.
+    *mm_per_px* (per solved pixel) puts the scale in its header.
     Returns (MB, texture size used)."""
     from helio.io.exporters import export_combined_rti_viewer_html
+    meta = {"scale_mmpx": float(mm_per_px)} if mm_per_px else None
 
     def write(mt):
         export_combined_rti_viewer_html(out, normals, albedo, roughness, spec_var, h, w, crop_box,
-                                        obj_id, extra_layers=list(extra_layers), max_tex=mt)
+                                        obj_id, meta=meta, extra_layers=list(extra_layers), max_tex=mt)
         return os.path.getsize(out) / 1e6
     steps = [s for s in (8192, 6144, 4096, 3072, 2048, 1536, 1024, 768) if s <= max_side] or [768]
     mb, used = write(steps[0]), steps[0]
@@ -1027,7 +1040,7 @@ def qr_png(url: str, path: str, *, label: bool = True, obj: str = "", institutio
                            "build. Nothing was written — a picture of a URL is not a QR code.")
     if not (url or "").strip():
         raise ValueError("Nothing to encode.")
-    from helio.application.web_address import tidy_url
+    from helio.application.phone_share import tidy_url
     url = tidy_url(url)[0]                     # https://https://… and a missing https mended
     qr = qrcode.QRCode(version=1, box_size=10, border=4)
     qr.add_data(url.strip())

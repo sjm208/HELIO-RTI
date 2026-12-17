@@ -90,6 +90,7 @@ def build(*, record: dict, images, lights, light_source: str, settings, tone: st
                     else [[round(float(v), 6) for v in row] for row in lights]),
         processing=dataclasses.asdict(settings) if dataclasses.is_dataclass(settings) else {},
         colour=colour_record(frames, tone=tone, solved=solved, check=check),
+        relight=record.get("relight") or {},
         software=record.get("software", {}), outputs=outputs(results, base))
 
 
@@ -101,6 +102,12 @@ def readme(p: dict) -> str:
          "HOW IT WAS MADE",
          f"  Photographs: {len(p['frames'])}" + (f", lights {p['lights']['source']}" if p['lights']['source'] else ""),
          f"  Normals: {p['processing'].get('normal_engine', '')}; heights: {p['processing'].get('depth_engine', '')}"]
+    rl = p.get("relight") or {}
+    if rl.get("text"):
+        L.append("  Relight (PTM, HSH): " + rl["text"]
+                 + ("" if rl.get("loo_hsh") is None else
+                    f" Each photograph predicted from the others: within {rl.get('loo_ptm')} (PTM) and "
+                    f"{rl.get('loo_hsh')} (HSH) steps of 255 on average."))
     if c.get("scale_mmpx"):
         L.append(f"  Scale: {c['scale_mmpx']} mm per pixel")
     L += ["", "COLOUR", f"  Input: {col['input']}"]

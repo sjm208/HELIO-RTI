@@ -20,7 +20,8 @@ from helio_qt.workspaces import INSPECTOR_W, SIDE_W, WORKSPACE_CLASSES
 
 # Solve choices with no classic session key: kept under ``helio3`` (written only when not the default).
 SOLVE_KEPT = ("semi_calibrated", "metal_aware", "metal_solver", "metal_sensitivity", "rpca_lambda",
-              "light_field", "lens_calibration", "no_ball_inside_out", "near_field_distance")
+              "light_field", "lens_calibration", "no_ball_inside_out", "near_field_distance",
+              "relight_dome")
 
 
 def settings():
@@ -1551,6 +1552,12 @@ class MainWindow(QMainWindow):
 
     def show_batch(self):
         from helio_qt.batch import BatchDialog
+        old = getattr(self, "batch_dialog", None)
+        if old is not None and getattr(old, "running", False):     # a batch still at work: its window back
+            old.show()
+            old.raise_()
+            old.activateWindow()
+            return old
         self.batch_dialog = BatchDialog(self)
         self.batch_dialog.show()
         return self.batch_dialog
@@ -2867,6 +2874,7 @@ class MainWindow(QMainWindow):
 
     def load_ambient(self):
         """The lights-off photograph: the light the lit frames share, subtracted before the solve."""
+        import cv2
         path, _ = QFileDialog.getOpenFileName(
             self, "A photograph with the lamps off (everything else as for the lit frames)",
             str(self.prefs.value("last_folder", "")) or os.path.dirname(self.project.images[0]),
@@ -3629,7 +3637,7 @@ class MainWindow(QMainWindow):
                    "hybrid_enabled", "hybrid_mix", "depth_clip_pct", "viewer_gamma",
                    "viewer_saturation", "shadow_lift", "highlight_clip", "tex_size", "tex_jpeg", "tex_jpeg_all", "rti3d_size",
                    "mesh_watertight", "mesh_vertex_colours", "export_colour", "center_origin",
-                   "normal_bump", "ao_blend")
+                   "normal_bump", "ao_blend", "openlime_views")
 
     def keep_shared(self):
         import json
@@ -3659,6 +3667,8 @@ class MainWindow(QMainWindow):
             return
         self.prefs.setValue("geometry", self.saveGeometry())
         self.keep_shared()
+        if getattr(self, "phone_share", None) is not None:
+            self.phone_share.stop()                    # phones can no longer open it
         self.model3d.close()
         self.jobs.shutdown(timeout=60)
         self.thumbs.shutdown()

@@ -257,9 +257,17 @@ def _ball_evidence(stack, cx: float, cy: float, r: float) -> float:
         return 0.0
     # The ball is a body: in the median frame (highlights washed out) it is
     # darker or lighter than what is round it.  A speck on plain leather is not.
-    med = np.median(np.stack([g[y1:y2, x1:x2] for g in stack]), axis=0)
-    if abs(float(np.median(med[disc])) - float(np.median(med[ring]))) < 8.0:
-        return 0.0
+    st_ = np.stack([g[y1:y2, x1:x2] for g in stack])
+    med = np.median(st_, axis=0)
+    md_disc, md_ring = float(np.median(med[disc])), float(np.median(med[ring]))
+    if abs(md_disc - md_ring) < 8.0:
+        # A black ball on black velvet is neither darker nor lighter than its
+        # surround (4 against 1 on the M5 captures): there, the disc only has to
+        # catch the lamps' glow in some frame, and the moving-highlight tests below
+        # do the rest.  On any lighter surround the body test stands.
+        mx = st_.max(axis=0)
+        if not (md_ring < 12.0 and float(np.median(mx[disc])) > float(np.median(mx[ring])) + 3.0):
+            return 0.0
     disc_u8 = disc.astype(np.uint8)
     good, pos = 0, []
     for g in stack:
@@ -293,9 +301,13 @@ def _ball_evidence(stack, cx: float, cy: float, r: float) -> float:
 
 
 
+LAST_NOTES: list[str] = []       # what the last auto_detect_sphere's second sweep found, for reports
+
+
 def auto_detect_sphere(
     img_paths: list[str],
     roi: tuple[int, int, int] | None = None,
+    allow_missing: bool = False,
 ) -> np.ndarray | None:
     """Auto-detect chrome sphere and extract LP vectors.
 
@@ -351,8 +363,40 @@ def auto_detect_sphere(
         # new interface's search does.
         from helio.core.sphere import with_second_ball
         cal = with_second_ball(paths, cal, Sphere(*cands[1])) or cal
+    LAST_NOTES[:] = []
+    if roi is None:
+        # The second sweep (helio.core.ball_sweep): every ball outlined again on the
+        # photographs' composite and read with a highlight finder for satin balls too.
+        if not cal.complete():
+            print(f"[AutoSphere] {'; '.join(cal.notes) or 'calibration incomplete'}; second sweep",
+                  file=sys.stderr)
+        try:
+            from helio.core.ball_sweep import second_sweep
+            from helio.core.sphere import focal_px_from_exif
+            sw = second_sweep(paths, [tuple(c) for c in cands], focal_px=focal_px_from_exif(paths[0]))
+        except Exception as e:                       # the first result stands
+            print(f"[AutoSphere] second sweep failed: {e}", file=sys.stderr)
+            sw = None
+        first = int(np.isfinite(cal.lights).all(axis=1).sum())
+        # the sweep fits each ball's rim on every photograph together, and reads soft
+        # highlights; the first search's rim can settle inside a satin ball (too small,
+        # every light too low), so the sweep's lights are used when it reads as many
+        if sw is not None and int(np.isfinite(sw["lights"]).all(axis=1).sum()) >= first:
+            LAST_NOTES[:] = sw["notes"]
+            print(f"[AutoSphere] {' '.join(sw['notes'])}", file=sys.stderr)
+            got = sw["lights"]
+            if np.isfinite(got).all():
+                return got.astype(np.float32)
+            if allow_missing and np.isfinite(got).all(axis=1).any():
+                return got.astype(np.float32)
+            return None
     if not cal.complete():
         print(f"[AutoSphere] {'; '.join(cal.notes) or 'calibration incomplete'}", file=sys.stderr)
+        # *allow_missing* (the batch): the frames that have a highlight keep their
+        # lights and the others come back as NaN rows, for the caller to leave out;
+        # still in frame order, so nothing is misaligned.
+        if allow_missing and np.isfinite(cal.lights).all(axis=1).any():
+            return cal.lights.astype(np.float32)
         return None
     print(f"[AutoSphere] Extracted {len(cal.lights)} light vectors", file=sys.stderr)
     return cal.lights.astype(np.float32)
